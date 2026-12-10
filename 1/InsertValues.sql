@@ -3,17 +3,17 @@ DECLARE
     v_account_id BankAccount.account_id%TYPE;
 BEGIN
     -- =========================================================================
-    -- 1. Клиент 1: Антипов Алексей Романович (2 счета: BYN и USD + 2 карты)
+    -- 1. Клиент 1: Антипов Алексей Романович (2 счёта: BYN, USD + 2 карты)
     -- =========================================================================
     INSERT INTO BankUser (
         first_name, father_name, last_name, date_of_birth, 
         contact_email, contact_phone, password_hash
     ) VALUES (
         'Алексей', 'Романович', 'Антипов', DATE '2004-05-14',
-        'a.antipov@example.by', '+375291112233', UTL_RAW.CAST_TO_RAW('argon2id$hash_sample_1')
+        'a.antipov@example.by', '+375291112233', 'PassAlex2026!'
     ) RETURNING user_id INTO v_user_id;
 
-    -- Основной счет в BYN
+    -- Счёт в BYN
     INSERT INTO BankAccount (
         owner_id, account_number, status, opening_date, closing_date, 
         currency_code, opening_by, balance
@@ -24,7 +24,7 @@ BEGIN
         'BYN', 1, 2450.75
     ) RETURNING account_id INTO v_account_id;
 
-    -- Карта к счету BYN
+    -- Карта к счёту BYN
     INSERT INTO BankCard (
         account_id, card_number, card_verification_value, pin_code, status, opening_date, closing_date
     ) VALUES (
@@ -33,7 +33,7 @@ BEGIN
         SYSTIMESTAMP + NUMTODSINTERVAL(1460, 'DAY')
     );
 
-    -- Валютный счет в USD
+    -- Счёт в USD
     INSERT INTO BankAccount (
         owner_id, account_number, status, opening_date, closing_date, 
         currency_code, opening_by, balance
@@ -44,7 +44,7 @@ BEGIN
         'USD', 1, 850.00
     ) RETURNING account_id INTO v_account_id;
 
-    -- Виртуальная карта к счету USD
+    -- Карта к счёту USD
     INSERT INTO BankCard (
         account_id, card_number, card_verification_value, pin_code, status, opening_date, closing_date
     ) VALUES (
@@ -54,14 +54,14 @@ BEGIN
     );
 
     -- =========================================================================
-    -- 2. Клиент 2: Ковалёва Мария Сергеевна (1 счет BYN + 1 карта)
+    -- 2. Клиент 2: Ковалёва Мария Сергеевна (1 счёт BYN + 1 карта)
     -- =========================================================================
     INSERT INTO BankUser (
         first_name, father_name, last_name, date_of_birth, 
         contact_email, contact_phone, password_hash
     ) VALUES (
         'Мария', 'Сергеевна', 'Ковалёва', DATE '1999-11-23',
-        'm.kovaleva@example.by', '+375334445566', UTL_RAW.CAST_TO_RAW('argon2id$hash_sample_2')
+        'm.kovaleva@example.by', '+375334445566', 'MariaSecure99#'
     ) RETURNING user_id INTO v_user_id;
 
     INSERT INTO BankAccount (
@@ -83,14 +83,14 @@ BEGIN
     );
 
     -- =========================================================================
-    -- 3. Клиент 3: Смирнов Дмитрий Александрович (счет EUR + заблокированная карта)
+    -- 3. Клиент 3: Смирнов Дмитрий Александрович (счёт EUR + заблокированная карта)
     -- =========================================================================
     INSERT INTO BankUser (
         first_name, father_name, last_name, date_of_birth, 
         contact_email, contact_phone, password_hash
     ) VALUES (
         'Дмитрий', 'Александрович', 'Смирнов', DATE '1992-03-08',
-        'd.smirnov@example.ru', '+79161234567', UTL_RAW.CAST_TO_RAW('argon2id$hash_sample_3')
+        'd.smirnov@example.ru', '+79161234567', 'DimaPass1992$'
     ) RETURNING user_id INTO v_user_id;
 
     INSERT INTO BankAccount (
@@ -112,14 +112,14 @@ BEGIN
     );
 
     -- =========================================================================
-    -- 4. Клиент 4: Нерезидент без отчества — Джон Доу (счет RUB + карта)
+    -- 4. Клиент 4: Нерезидент без отчества — John Doe (счёт RUB + карта)
     -- =========================================================================
     INSERT INTO BankUser (
         first_name, father_name, last_name, date_of_birth, 
         contact_email, contact_phone, password_hash
     ) VALUES (
         'John', NULL, 'Doe', DATE '1988-07-19',
-        'john.doe@example.com', '+12025550143', UTL_RAW.CAST_TO_RAW('argon2id$hash_sample_4')
+        'john.doe@example.com', '+12025550143', 'JohnDoeStrong77!'
     ) RETURNING user_id INTO v_user_id;
 
     INSERT INTO BankAccount (
@@ -141,14 +141,14 @@ BEGIN
     );
 
     -- =========================================================================
-    -- 5. Клиент 5: Новик Елена Викторовна (закрытый счет без карты, баланс 0)
+    -- 5. Клиент 5: Новик Елена Викторовна (закрытый счёт без карты, баланс 0)
     -- =========================================================================
     INSERT INTO BankUser (
         first_name, father_name, last_name, date_of_birth, 
         contact_email, contact_phone, password_hash
     ) VALUES (
         'Елена', 'Викторовна', 'Новик', DATE '2001-12-30',
-        'e.novik@example.by', '+375447778899', UTL_RAW.CAST_TO_RAW('argon2id$hash_sample_5')
+        'e.novik@example.by', '+375447778899', 'ElenaNovik01@'
     ) RETURNING user_id INTO v_user_id;
 
     INSERT INTO BankAccount (
@@ -164,7 +164,6 @@ BEGIN
     COMMIT;
 END;
 /
-
 
 SELECT 
     user_id       AS "ID пользователя",
