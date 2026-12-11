@@ -13,4 +13,4 @@ CREATE or REPLACE Function hash_password_sha256(p_raw_password in varchar2)
         
         return RAWTOHEX(v_salt) || '$' || RAWTOHEX(v_hash);
     end;
-    /
+/

@@ -1,57 +1,63 @@
-CREATE OR REPLACE PROCEDURE GET_TEACHERS (FCODE FACULTY.FACULTY%TYPE) 
-IS
-    v_found BOOLEAN := FALSE;
-BEGIN
-    FOR rec IN (
-        SELECT t.TEACHER, t.TEACHER_NAME, t.PULPIT
-            FROM TEACHER t
-            JOIN PULPIT p ON t.PULPIT = p.PULPIT
-            WHERE p.FACULTY = FCODE
-    ) LOOP
-        DBMS_OUTPUT.PUT_LINE(
-            TRIM(rec.TEACHER) || ' | ' || TRIM(rec.TEACHER_NAME) || ' | ' || TRIM(rec.PULPIT)
-        );
-        v_found := TRUE;
-    END LOOP;
+-- =============================================================================
+-- CreateIndexes.sql
+-- Индексы внешних ключей и рабочих выборок в отдельном пространстве TS_BANK_IDX.
+-- Индексы PK и UNIQUE уже размещены в TS_BANK_IDX на уровне CreateTable.sql.
+-- =============================================================================
 
-    IF NOT v_found THEN
-        DBMS_OUTPUT.PUT_LINE('Преподаватели на факультете ' || TRIM(FCODE) || ' не найдены.');
-    END IF;
-END GET_TEACHERS;
-/
+-- Счета и карты
+CREATE Index ix_ba_owner_id
+    on BankAccounts(owner_id)
+    tablespace TS_BANK_IDX;
 
+CREATE Index ix_ba_opened_by
+    on BankAccounts(opened_by)
+    tablespace TS_BANK_IDX;
 
-CREATE OR REPLACE PROCEDURE GET_SUBJECTS (PCODE SUBJECT.PULPIT%TYPE) 
-IS
-    v_found BOOLEAN := FALSE;
-BEGIN
-    FOR rec IN (
-        SELECT SUBJECT, SUBJECT_NAME, PULPIT
-            FROM SUBJECT
-            WHERE PULPIT = PCODE
-    ) LOOP
-        DBMS_OUTPUT.PUT_LINE(
-            TRIM(rec.SUBJECT) || ' | ' || TRIM(rec.SUBJECT_NAME) || ' | ' || TRIM(rec.PULPIT)
-        );
-        v_found := TRUE;
-    END LOOP;
+CREATE Index ix_bcd_account_id
+    on BankCards(account_id)
+    tablespace TS_BANK_IDX;
 
-    IF NOT v_found THEN
-        DBMS_OUTPUT.PUT_LINE('Дисциплины на кафедре ' || TRIM(PCODE) || ' не найдены.');
-    END IF;
-END GET_SUBJECTS;
-/
+CREATE Index ix_bcd_issued_by
+    on BankCards(issued_by)
+    tablespace TS_BANK_IDX;
 
+-- Операции (локальные секционированные индексы для расчёта лимитов и выписок)
+CREATE Index ix_op_from_account_created
+    on Operations(from_account_id, created_at)
+    local
+    tablespace TS_BANK_IDX;
 
-DECLARE
-    v_fcode FACULTY.FACULTY%TYPE := 'ХТиТ'; 
-    v_pcode SUBJECT.PULPIT%TYPE  := 'ИСиТ'; 
-BEGIN
-    DBMS_OUTPUT.PUT_LINE('=== Преподаватели факультета ' || v_fcode || ' ===');
-    GET_TEACHERS(v_fcode);
+CREATE Index ix_op_to_account_created
+    on Operations(to_account_id, created_at)
+    local
+    tablespace TS_BANK_IDX;
 
-    DBMS_OUTPUT.PUT_LINE('');
-    DBMS_OUTPUT.PUT_LINE('=== Дисциплины кафедры ' || v_pcode || ' ===');
-    GET_SUBJECTS(v_pcode);
-END;
-/
+CREATE Index ix_op_created_type
+    on Operations(created_at, operation_type)
+    local
+    tablespace TS_BANK_IDX;
+
+CREATE Index ix_cop_card_id
+    on CardOperations(card_id)
+    tablespace TS_BANK_IDX;
+
+-- Журнал аудита (локальные секционированные индексы)
+CREATE Index ix_al_user_id
+    on AuditLog(user_id)
+    local
+    tablespace TS_BANK_IDX;
+
+CREATE Index ix_al_employee_id
+    on AuditLog(employee_id)
+    local
+    tablespace TS_BANK_IDX;
+
+CREATE Index ix_al_admin_id
+    on AuditLog(admin_id)
+    local
+    tablespace TS_BANK_IDX;
+
+CREATE Index ix_al_entity
+    on AuditLog(entity_name, entity_id, action_timestamp)
+    local
+    tablespace TS_BANK_IDX;
