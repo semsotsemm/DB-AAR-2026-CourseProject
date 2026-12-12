@@ -36,6 +36,20 @@ DECLARE
     v_dec             varchar2(256);
     v_bad_enc         raw(256);
 
+    v_orig_phone      varchar2(16);
+    v_chk_phone       varchar2(16);
+    v_rc              sys_refcursor;
+    v_ops_cnt         number;
+    v_op_rec_id       number;
+    v_op_dir          varchar2(10);
+    v_op_type         varchar2(20);
+    v_op_stat         varchar2(20);
+    v_op_amt          number;
+    v_op_cur          char(3 char);
+    v_op_cp_id        number;
+    v_op_desc         varchar2(500 char);
+    v_op_ts           timestamp(6);
+
     procedure pass(p_name varchar2) is
     begin
         v_passed := v_passed + 1;
@@ -262,6 +276,82 @@ BEGIN
     else
         fail('18. Сверка v_balance_control', 'расхождений: ' || v_diff_cnt);
     end if;
+
+    -- 19. Редактирование профиля клиента администратором (update_client_profile)
+    select contact_phone into v_orig_phone from BankUsers where user_id = v_petrova_id;
+
+    pkg_bank_admin_api.update_client_profile(
+        p_admin_id => v_admin_id,
+        p_user_id  => v_petrova_id,
+        p_phone    => '+375297776655',
+        p_reason   => 'Смена номера по заявлению'
+    );
+    select contact_phone into v_chk_phone from BankUsers where user_id = v_petrova_id;
+
+    pkg_bank_admin_api.update_client_profile(
+        p_admin_id => v_admin_id,
+        p_user_id  => v_petrova_id,
+        p_phone    => v_orig_phone,
+        p_reason   => 'Восстановление тестовых данных'
+    );
+
+    if v_chk_phone = '+375297776655' then
+        pass('19a. Обновление контактов клиента администратором');
+    else
+        fail('19a. Обновление контактов клиента администратором', 'получено: ' || v_chk_phone);
+    end if;
+
+    begin
+        pkg_bank_admin_api.update_client_profile(
+            p_admin_id => v_admin_id,
+            p_user_id  => v_petrova_id,
+            p_email    => 'ivan.ivanov@mail.by'
+        );
+        fail('19b. Отклонение дубля e-mail при обновлении профиля', 'исключение не выброшено');
+    exception
+        when others then expect_error('19b. Отклонение дубля e-mail при обновлении профиля', -20407, sqlcode, sqlerrm);
+    end;
+
+    -- 20. Просмотр операций по счёту сотрудником банка (get_account_operations)
+    v_ops_cnt := 0;
+    pkg_bank_employee_api.get_account_operations(
+        p_employee_id => v_kozlova_id,
+        p_account_id  => v_ivanov_byn_id,
+        p_cursor      => v_rc
+    );
+    loop
+        fetch v_rc into v_op_rec_id, v_op_dir, v_op_type, v_op_stat,
+                        v_op_amt, v_op_cur, v_op_cp_id, v_op_desc, v_op_ts;
+        exit when v_rc%notfound;
+        v_ops_cnt := v_ops_cnt + 1;
+    end loop;
+    if v_rc%isopen then
+        close v_rc;
+    end if;
+
+    if v_ops_cnt > 0 then
+        pass('20a. Просмотр операций по счёту сотрудником (записей=' || v_ops_cnt || ')');
+    else
+        fail('20a. Просмотр операций по счёту сотрудником', 'курсор пуст');
+    end if;
+
+    begin
+        pkg_bank_employee_api.get_account_operations(
+            p_employee_id => v_kozlova_id,
+            p_account_id  => -1,
+            p_cursor      => v_rc
+        );
+        if v_rc%isopen then
+            close v_rc;
+        end if;
+        fail('20b. Запрос операций по несуществующему счёту', 'исключение не выброшено');
+    exception
+        when others then
+            if v_rc%isopen then
+                close v_rc;
+            end if;
+            expect_error('20b. Запрос операций по несуществующему счёту', -20303, sqlcode, sqlerrm);
+    end;
 
     DBMS_OUTPUT.PUT_LINE('-------------------------------------------------');
     DBMS_OUTPUT.PUT_LINE('ИТОГО: PASS=' || v_passed || ', FAIL=' || v_failed);

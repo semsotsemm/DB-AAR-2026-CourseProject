@@ -1429,6 +1429,14 @@ as
         p_account_id  in number,
         p_cursor      out sys_refcursor
     );
+
+    procedure get_account_operations(
+        p_employee_id in number,
+        p_account_id  in number,
+        p_from_date   in timestamp default null,
+        p_to_date     in timestamp default null,
+        p_cursor      out sys_refcursor
+    );
 end pkg_bank_employee_api;
 /
 
@@ -1674,6 +1682,40 @@ as
             where account_id = p_account_id
             order by issued_at desc;
     end get_account_cards;
+
+    procedure get_account_operations(
+        p_employee_id in number,
+        p_account_id  in number,
+        p_from_date   in timestamp default null,
+        p_to_date     in timestamp default null,
+        p_cursor      out sys_refcursor
+    ) is
+        v_cnt number;
+    begin
+        require_active_employee(p_employee_id);
+
+        select count(*)
+        into v_cnt
+        from BankAccounts
+        where account_id = p_account_id;
+
+        if v_cnt = 0 then
+            RAISE_APPLICATION_ERROR(-20303, 'Счёт не найден.');
+        end if;
+
+        if p_from_date is not null and p_to_date is not null and p_from_date >= p_to_date then
+            RAISE_APPLICATION_ERROR(-20309, 'Некорректный период выборки операций.');
+        end if;
+
+        open p_cursor for
+            select operation_id, direction, operation_type, operation_status,
+                   amount, currency_code, counterparty_account_id, description, created_at
+            from v_account_history
+            where account_id = p_account_id
+              and (p_from_date is null or created_at >= p_from_date)
+              and (p_to_date is null or created_at < p_to_date)
+            order by created_at desc, operation_id desc;
+    end get_account_operations;
 end pkg_bank_employee_api;
 /
 
@@ -2075,6 +2117,17 @@ as
         p_reason     in varchar2 default null
     );
 
+    procedure update_client_profile(
+        p_admin_id    in number,
+        p_user_id     in number,
+        p_first_name  in varchar2 default null,
+        p_last_name   in varchar2 default null,
+        p_father_name in varchar2 default null,
+        p_email       in varchar2 default null,
+        p_phone       in varchar2 default null,
+        p_reason      in varchar2 default null
+    );
+
     procedure get_clients_report(p_admin_id in number, p_cursor out sys_refcursor);
     procedure get_accounts_report(p_admin_id in number, p_cursor out sys_refcursor);
     procedure get_operations_report(
@@ -2257,6 +2310,83 @@ as
         );
         commit;
     end set_client_status;
+
+    procedure update_client_profile(
+        p_admin_id    in number,
+        p_user_id     in number,
+        p_first_name  in varchar2 default null,
+        p_last_name   in varchar2 default null,
+        p_father_name in varchar2 default null,
+        p_email       in varchar2 default null,
+        p_phone       in varchar2 default null,
+        p_reason      in varchar2 default null
+    ) is
+        v_old_first  BankUsers.first_name%type;
+        v_old_last   BankUsers.last_name%type;
+        v_old_father BankUsers.father_name%type;
+        v_old_email  BankUsers.contact_email%type;
+        v_old_phone  BankUsers.contact_phone%type;
+
+        v_new_first  BankUsers.first_name%type;
+        v_new_last   BankUsers.last_name%type;
+        v_new_father BankUsers.father_name%type;
+        v_new_email  BankUsers.contact_email%type;
+        v_new_phone  BankUsers.contact_phone%type;
+    begin
+        require_active_admin(p_admin_id);
+
+        if p_first_name is null and p_last_name is null and p_father_name is null
+           and p_email is null and p_phone is null then
+            RAISE_APPLICATION_ERROR(-20406, 'Не переданы поля для обновления профиля клиента.');
+        end if;
+
+        begin
+            select first_name, last_name, father_name, contact_email, contact_phone
+            into v_old_first, v_old_last, v_old_father, v_old_email, v_old_phone
+            from BankUsers
+            where user_id = p_user_id
+            for update wait 5;
+        exception
+            when no_data_found then
+                RAISE_APPLICATION_ERROR(-20302, 'Клиент не найден.');
+        end;
+
+        v_new_first  := nvl(trim(p_first_name), v_old_first);
+        v_new_last   := nvl(trim(p_last_name), v_old_last);
+        v_new_father := case when p_father_name is not null then trim(p_father_name) else v_old_father end;
+        v_new_email  := nvl(lower(trim(p_email)), v_old_email);
+        v_new_phone  := nvl(trim(p_phone), v_old_phone);
+
+        if p_email is not null and (v_new_email is null or v_new_email not like '_%@_%._%') then
+            RAISE_APPLICATION_ERROR(-20406, 'Некорректный формат e-mail.');
+        end if;
+
+        if p_phone is not null and (v_new_phone is null or not regexp_like(v_new_phone, '^\+[0-9]{10,15}$')) then
+            RAISE_APPLICATION_ERROR(-20406, 'Некорректный формат номера телефона.');
+        end if;
+
+        begin
+            update BankUsers
+            set first_name    = v_new_first,
+                last_name     = v_new_last,
+                father_name   = v_new_father,
+                contact_email = v_new_email,
+                contact_phone = v_new_phone
+            where user_id = p_user_id;
+        exception
+            when dup_val_on_index then
+                RAISE_APPLICATION_ERROR(-20407, 'Указанный e-mail или телефон уже используется другим клиентом.');
+        end;
+
+        pkg_bank_audit.log_event(
+            p_action_type => 'UPDATE',
+            p_admin_id    => p_admin_id,
+            p_entity_name => 'BankUsers',
+            p_entity_id   => p_user_id,
+            p_details     => 'Обновление профиля клиента' || case when p_reason is not null then '. ' || p_reason end
+        );
+        commit;
+    end update_client_profile;
 
     procedure get_clients_report(p_admin_id in number, p_cursor out sys_refcursor) is
     begin
