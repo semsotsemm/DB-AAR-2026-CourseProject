@@ -253,6 +253,8 @@ END;
 
 commit;
 
+@@InitInterestProducts.sql
+
 BEGIN
     DBMS_MVIEW.REFRESH('MV_DAILY_OPERATIONS_STATS', 'C');
 END;

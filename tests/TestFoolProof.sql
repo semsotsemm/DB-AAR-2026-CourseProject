@@ -4,6 +4,7 @@
 -- базовых бизнес-сценариев. Выполнять под BANK_OWNER (SET SERVEROUTPUT ON).
 -- =============================================================================
 
+whenever sqlerror exit sql.sqlcode rollback
 set serveroutput on size unlimited
 
 DECLARE
@@ -353,8 +354,99 @@ BEGIN
             expect_error('20b. Запрос операций по несуществующему счёту', -20303, sqlcode, sqlerrm);
     end;
 
+    -- 21. Срок овердрафта, просрочка и погашение.
+    declare
+        v_credit_id  number;
+        v_credit_no  varchar2(34);
+        v_due_at     date;
+        v_first_due  date;
+        v_expired    date := SYSDATE - 1;
+        v_start      date;
+        v_balance    number;
+    begin
+        pkg_bank_employee_api.open_account(
+            v_kozlova_id, v_petrova_id, 'BYN', 'CREDIT', 500, 200, 200, 0,
+            v_credit_id, v_credit_no
+        );
+
+        v_start := SYSDATE;
+        pkg_bank_client_api.make_payment(v_petrova_id, v_credit_id, 40, 'Первый овердрафт', null, v_op_id);
+        select balance, debt_due_at into v_balance, v_first_due
+        from BankAccounts where account_id = v_credit_id;
+        if v_balance = -40 and v_first_due between ADD_MONTHS(v_start, 2) and ADD_MONTHS(SYSDATE, 2) then
+            pass('21a. Первый овердрафт получает срок два месяца');
+        else
+            fail('21a. Первый овердрафт', 'неверный остаток или срок');
+        end if;
+
+        pkg_bank_client_api.make_payment(v_petrova_id, v_credit_id, 10, 'Повторное списание', null, v_op_id);
+        select balance, debt_due_at into v_balance, v_due_at
+        from BankAccounts where account_id = v_credit_id;
+        if v_balance = -50 and v_due_at = v_first_due then
+            pass('21b. Повторное списание сохраняет срок');
+        else
+            fail('21b. Повторное списание', 'изменился срок или неверный остаток');
+        end if;
+
+        -- Сдвигаем только срок на тестовом счёте, чтобы проверить просрочку сразу.
+        update BankAccounts set debt_due_at = v_expired where account_id = v_credit_id;
+        commit;
+
+        begin
+            pkg_bank_client_api.make_payment(v_petrova_id, v_credit_id, 1, 'Просроченный овердрафт', null, v_op_id);
+            fail('21c. Списание с просроченного счёта', 'исключение не выброшено');
+        exception
+            when others then expect_error('21c. Списание с просроченного счёта', -20222, sqlcode, sqlerrm);
+        end;
+
+        pkg_bank_senior_emp_api.deposit_cash(v_novikov_id, v_credit_id, 20, 'Частичное погашение', v_op_id);
+        select balance, debt_due_at into v_balance, v_due_at
+        from BankAccounts where account_id = v_credit_id;
+        if v_balance = -30 and v_due_at = v_expired then
+            pass('21d. Кассовое пополнение уменьшает долг и сохраняет срок');
+        else
+            fail('21d. Частичное погашение', 'изменился срок или неверный остаток');
+        end if;
+
+        begin
+            pkg_bank_client_api.withdraw_cash(v_petrova_id, v_credit_id, 1, null, v_op_id);
+            fail('21e. Снятие после частичного погашения', 'исключение не выброшено');
+        exception
+            when others then expect_error('21e. Снятие после частичного погашения', -20222, sqlcode, sqlerrm);
+        end;
+
+        pkg_bank_client_api.transfer_by_account(v_ivanov_id, v_ivanov_byn_id, v_credit_no, 30, 'Полное погашение', null, v_op_id);
+        select balance, debt_due_at into v_balance, v_due_at
+        from BankAccounts where account_id = v_credit_id;
+        if v_balance = 0 and v_due_at is null then
+            pass('21f. Входящий перевод полностью погашает долг и сбрасывает срок');
+        else
+            fail('21f. Полное погашение', 'неверный остаток или срок не сброшен');
+        end if;
+
+        v_start := SYSDATE;
+        pkg_bank_client_api.make_payment(v_petrova_id, v_credit_id, 10, 'Новый овердрафт', null, v_op_id);
+        select balance, debt_due_at into v_balance, v_due_at
+        from BankAccounts where account_id = v_credit_id;
+        if v_balance = -10 and v_due_at between ADD_MONTHS(v_start, 2) and ADD_MONTHS(SYSDATE, 2) then
+            pass('21g. После погашения расходы доступны и начинается новый срок');
+        else
+            fail('21g. Новый овердрафт', 'неверный остаток или новый срок');
+        end if;
+
+        select count(*) into v_diff_cnt from v_balance_control where balance_diff <> 0;
+        if v_diff_cnt = 0 then
+            pass('21h. После погашения остатки совпадают с журналом операций');
+        else
+            fail('21h. Сверка остатков', 'найдены расхождения после операций с овердрафтом');
+        end if;
+    end;
+
     DBMS_OUTPUT.PUT_LINE('-------------------------------------------------');
     DBMS_OUTPUT.PUT_LINE('ИТОГО: PASS=' || v_passed || ', FAIL=' || v_failed);
+    if v_failed > 0 then
+        RAISE_APPLICATION_ERROR(-20911, 'Функциональные проверки завершились с ошибками.');
+    end if;
 END;
 /
 

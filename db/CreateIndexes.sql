@@ -1,10 +1,3 @@
--- =============================================================================
--- CreateIndexes.sql
--- Индексы внешних ключей и рабочих выборок в отдельном пространстве TS_BANK_IDX.
--- Индексы PK и UNIQUE уже размещены в TS_BANK_IDX на уровне CreateTable.sql.
--- =============================================================================
-
--- Счета и карты
 CREATE Index ix_ba_owner_id
     on BankAccounts(owner_id)
     tablespace TS_BANK_IDX;
@@ -21,7 +14,8 @@ CREATE Index ix_bcd_issued_by
     on BankCards(issued_by)
     tablespace TS_BANK_IDX;
 
--- Операции (локальные секционированные индексы для расчёта лимитов и выписок)
+
+
 CREATE Index ix_op_from_account_created
     on Operations(from_account_id, created_at)
     local
@@ -41,7 +35,8 @@ CREATE Index ix_cop_card_id
     on CardOperations(card_id)
     tablespace TS_BANK_IDX;
 
--- Журнал аудита (локальные секционированные индексы)
+
+
 CREATE Index ix_al_user_id
     on AuditLog(user_id)
     local

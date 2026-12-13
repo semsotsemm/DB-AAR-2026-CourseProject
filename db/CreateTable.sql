@@ -1,13 +1,3 @@
--- =============================================================================
--- CreateTable.sql
--- Таблицы схемы BANK_OWNER в 3НФ с распределением по табличным пространствам:
---   TS_BANK_REF   - справочники и персонал (справочники в пуле KEEP)
---   TS_BANK_CORE  - клиенты, паспорта, счета, карты
---   TS_BANK_TX    - операции и привязки к картам (Operations секционирована по месяцам)
---   TS_BANK_AUDIT - журнал аудита (секционирован по месяцам)
---   TS_BANK_IDX   - все индексы PK и UNIQUE
--- =============================================================================
-
 CREATE Table Currencies(
     currency_code char(3 char) not null,
     currency_name varchar2(50 char) not null,
@@ -16,8 +6,8 @@ CREATE Table Currencies(
     constraint pk_cur_currency_code primary key (currency_code) using index tablespace TS_BANK_IDX,
     constraint chk_cur_currency_code check (regexp_like(currency_code, '^[A-Z]{3}$'))
 )
-tablespace TS_BANK_REF
-storage (buffer_pool keep);
+    tablespace TS_BANK_REF
+    storage (buffer_pool keep);
 
 
 
@@ -33,8 +23,8 @@ CREATE Table CardTypes(
     constraint chk_ct_operation_limit check (operation_limit > 0),
     constraint chk_ct_daily_limit check (daily_limit >= operation_limit)
 )
-tablespace TS_BANK_REF
-storage (buffer_pool keep);
+    tablespace TS_BANK_REF
+    storage (buffer_pool keep);
 
 
 
@@ -70,7 +60,7 @@ CREATE Table BankUsers(
     constraint chk_bu_active_kyc check (user_status <> 'ACTIVE' or kyc_verified = '1'),
     constraint chk_bu_failed_login_attempts check (failed_login_attempts between 0 and 7)
 )
-tablespace TS_BANK_CORE;
+    tablespace TS_BANK_CORE;
 
 
 
@@ -96,7 +86,7 @@ CREATE Table UserPassports(
     constraint chk_up_issue_date check (issue_date >= date '1950-01-01'),
     constraint chk_up_expiry_date check (expiry_date > issue_date)
 )
-tablespace TS_BANK_CORE;
+    tablespace TS_BANK_CORE;
 
 
 
@@ -127,7 +117,7 @@ CREATE Table Employees(
     constraint chk_emp_employee_status check (employee_status in ('ACTIVE', 'ON_LEAVE', 'DISMISSED')),
     constraint chk_emp_failed_login_attempts check (failed_login_attempts between 0 and 7)
 )
-tablespace TS_BANK_REF;
+    tablespace TS_BANK_REF;
 
 
 
@@ -150,7 +140,7 @@ CREATE Table Administrators(
     constraint chk_adm_admin_status check (admin_status in ('ACTIVE', 'BLOCKED')),
     constraint chk_adm_failed_login_attempts check (failed_login_attempts between 0 and 7)
 )
-tablespace TS_BANK_REF;
+    tablespace TS_BANK_REF;
 
 
 
@@ -164,9 +154,9 @@ CREATE Table BankAccounts(
     account_type varchar2(20 char) not null,
     account_status varchar2(20 char) default 'ACTIVE' not null,
 
-    -- До квадриллиона (больше денег чем в мире) --
     balance number(17, 2) default 0 not null,
     overdraft_limit number(17, 2) default 0 not null,
+    debt_due_at date,
     annual_interest_rate number(5, 2) default 0 not null,
     daily_limit number(17, 2) not null,
     operation_limit number(17, 2) not null,
@@ -185,12 +175,16 @@ CREATE Table BankAccounts(
     constraint chk_ba_account_status check (account_status in ('ACTIVE', 'FROZEN', 'BLOCKED', 'CLOSED')),
     constraint chk_ba_overdraft_limit check (overdraft_limit >= 0 and (account_type = 'CREDIT' or overdraft_limit = 0)),
     constraint chk_ba_balance check (balance >= -overdraft_limit),
+    constraint chk_ba_debt_due_at check (
+        (account_type = 'CREDIT' and balance < 0 and debt_due_at is not null)
+        or ((account_type <> 'CREDIT' or balance >= 0) and debt_due_at is null)
+    ),
     constraint chk_ba_annual_interest_rate check (annual_interest_rate between 0 and 100),
     constraint chk_ba_operation_limit check (operation_limit > 0),
     constraint chk_ba_daily_limit check (daily_limit >= operation_limit),
     constraint chk_ba_closed_at check ((account_status = 'CLOSED' and closed_at is not null and closed_at >= opened_at) or (account_status <> 'CLOSED' and closed_at is null))
 )
-tablespace TS_BANK_CORE;
+    tablespace TS_BANK_CORE;
 
 
 
@@ -229,7 +223,7 @@ CREATE Table BankCards(
     constraint chk_bcd_expiry_date check (expiry_date > issued_at),
     constraint chk_bcd_closed_at check ((card_status = 'CLOSED' and closed_at is not null and closed_at >= issued_at) or (card_status <> 'CLOSED' and closed_at is null))
 )
-tablespace TS_BANK_CORE;
+    tablespace TS_BANK_CORE;
 
 
 
@@ -258,13 +252,13 @@ CREATE Table Operations(
         or (operation_type = 'WITHDRAWAL' and from_account_id is not null and to_account_id is null)
     )
 )
-tablespace TS_BANK_TX
-partition by range (created_at)
-interval (numtoyminterval(1, 'MONTH'))
-store in (TS_BANK_TX)
-(
-    partition p_ops_init values less than (timestamp '2026-01-01 00:00:00') tablespace TS_BANK_TX
-);
+    tablespace TS_BANK_TX
+    partition by range (created_at)
+    interval (numtoyminterval(1, 'MONTH'))
+    store in (TS_BANK_TX)
+    (
+        partition p_ops_init values less than (timestamp '2026-01-01 00:00:00') tablespace TS_BANK_TX
+    );
 
 
 
@@ -277,7 +271,7 @@ CREATE Table CardOperations(
     constraint fk_cop_operation_id foreign key (operation_id) references Operations(operation_id),
     constraint fk_cop_card_id foreign key (card_id) references BankCards(card_id)
 )
-tablespace TS_BANK_TX;
+    tablespace TS_BANK_TX;
 
 
 
@@ -305,10 +299,10 @@ CREATE Table AuditLog(
     constraint chk_al_actor check (nvl2(user_id, 1, 0) + nvl2(employee_id, 1, 0) + nvl2(admin_id, 1, 0) <= 1),
     constraint chk_al_entity check ((entity_name is null and entity_id is null) or (entity_name is not null and entity_id is not null))
 )
-tablespace TS_BANK_AUDIT
-partition by range (action_timestamp)
-interval (numtoyminterval(1, 'MONTH'))
-store in (TS_BANK_AUDIT)
-(
-    partition p_audit_init values less than (timestamp '2026-01-01 00:00:00') tablespace TS_BANK_AUDIT
-);
+    tablespace TS_BANK_AUDIT
+    partition by range (action_timestamp)
+    interval (numtoyminterval(1, 'MONTH'))
+    store in (TS_BANK_AUDIT)
+    (
+        partition p_audit_init values less than (timestamp '2026-01-01 00:00:00') tablespace TS_BANK_AUDIT
+    );

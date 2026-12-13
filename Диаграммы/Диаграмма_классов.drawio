@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" pages="2">
   <diagram name="Страница-1" id="dcB-O3GLLB7CObQjHAVl">
-    <mxGraphModel dx="3897" dy="2986" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+    <mxGraphModel dx="2457" dy="1883" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -22,10 +22,10 @@
         <mxCell id="actor_admin" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=21;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Администратор&lt;/font&gt;" vertex="1">
           <mxGeometry height="75" width="40" x="2680" y="504" as="geometry" />
         </mxCell>
-        <mxCell id="actor_mgr" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=21;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Менеджер банка&lt;/font&gt;" vertex="1">
+        <mxCell id="actor_mgr" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=21;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Директор&lt;/font&gt;" vertex="1">
           <mxGeometry height="75" width="40" x="2680" y="1170" as="geometry" />
         </mxCell>
-        <mxCell id="actor_oper" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=21;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Операционист&lt;/font&gt;" vertex="1">
+        <mxCell id="actor_oper" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=21;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Менеджер&lt;/font&gt;" vertex="1">
           <mxGeometry height="75" width="40" x="390" y="1327" as="geometry" />
         </mxCell>
         <mxCell id="uc_reg" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Зарегистрироваться&lt;br&gt;как клиент&lt;/font&gt;" vertex="1">
@@ -80,19 +80,19 @@
           <mxGeometry height="76" width="290" x="1150" y="1040" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_emp_cr" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Создать учётную запись&lt;br&gt;сотрудника&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="315" x="2305" y="153.5" as="geometry" />
+          <mxGeometry height="68" width="315" x="2290" y="162" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_emp_pos" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Изменить должность&lt;br&gt;сотрудника&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="310" x="1650" y="208" as="geometry" />
+          <mxGeometry height="68" width="310" x="1654" y="208" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_emp_st" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Изменить статус&lt;br&gt;сотрудника&lt;/font&gt;" vertex="1">
           <mxGeometry height="68" width="310" x="1530" y="380" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_rep_cl" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Сформировать отчёт&lt;br&gt;по клиентам&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="310" x="1860" y="350" as="geometry" />
+          <mxGeometry height="68" width="310" x="1830" y="336" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_rep_ac" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Сформировать отчёт&lt;br&gt;по счетам&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="310" x="1890" y="470" as="geometry" />
+          <mxGeometry height="68" width="310" x="1840" y="460" as="geometry" />
         </mxCell>
         <mxCell id="uc_ad_rep_op" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Сформировать отчёт&lt;br&gt;по операциям&lt;/font&gt;" vertex="1">
           <mxGeometry height="68" width="310" x="1570" y="526" as="geometry" />
@@ -352,16 +352,16 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="uc_ad_jexp" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Экспортировать клиентов&lt;br&gt;и операции в JSON&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="330" x="1990" y="230" as="geometry" />
+          <mxGeometry height="68" width="330" x="1980" y="230" as="geometry" />
         </mxCell>
-        <mxCell id="cx58ZK6gtOl7k2HmCQRt-7" edge="1" parent="1" source="actor_admin" style="edgeStyle=none;html=1;rounded=0;endArrow=none;strokeColor=#333333;strokeWidth=1.4;exitX=0.0;exitY=0.33;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=1;entryDx=0;entryDy=0;" target="uc_ad_jcfg" value="">
+        <mxCell id="cx58ZK6gtOl7k2HmCQRt-7" edge="1" parent="1" source="actor_admin" style="edgeStyle=none;html=1;rounded=0;endArrow=none;strokeColor=#333333;strokeWidth=1.4;exitX=0.0;exitY=0.33;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="uc_ad_jcfg" value="">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="3070" y="690" as="sourcePoint" />
             <mxPoint x="2060" y="204" as="targetPoint" />
           </mxGeometry>
         </mxCell>
         <mxCell id="uc_ad_jcfg" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;strokeColor=#000000;fillColor=#ffffff;" value="&lt;font face=&quot;Times New Roman&quot;&gt;Настроить и управлять&lt;br&gt;заданиями DBMS_SCHEDULER&lt;/font&gt;" vertex="1">
-          <mxGeometry height="68" width="350" x="1970" y="140" as="geometry" />
+          <mxGeometry height="68" width="350" x="1893" y="152" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

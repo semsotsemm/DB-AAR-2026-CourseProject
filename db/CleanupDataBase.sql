@@ -1,9 +1,4 @@
--- =============================================================================
--- CleanupDataBase.sql
--- Полная очистка объектов проекта: пользователи, роли, профили, синонимы,
--- директория и табличные пространства.
--- Выполнять под SYS AS SYSDBA внутри целевой PDB.
--- =============================================================================
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
 DECLARE
     procedure drop_user_force(p_username varchar2) is
@@ -75,6 +70,10 @@ DECLARE
         end if;
     end;
 BEGIN
+    if SYS_CONTEXT('USERENV', 'CON_NAME') = 'CDB$ROOT' then
+        RAISE_APPLICATION_ERROR(-20000, 'Запустите очистку внутри целевой PDB.');
+    end if;
+
     drop_synonym_if_exists('pkg_bank_auth');
     drop_synonym_if_exists('pkg_bank_client_api');
     drop_synonym_if_exists('pkg_bank_employee_api');

@@ -296,6 +296,124 @@ end pkg_bank_audit;
 -- =============================================================================
 -- 3. ПУБЛИЧНЫЙ ПАКЕТ: pkg_bank_auth (регистрация, вход с блокировками 3/5/7, PIN)
 -- =============================================================================
+-- Внутреннее состояние аутентификации на время одного подключения Oracle.
+-- Права EXECUTE на этот пакет выдаются только владельцу схемы.
+CREATE or REPLACE Package pkg_bank_session
+    authid definer
+as
+    procedure require_role(p_kind in varchar2);
+    procedure set_identity(p_kind in varchar2, p_id in number);
+    procedure clear_identity;
+    procedure require_identity(p_kind in varchar2, p_id in number);
+    procedure require_admin;
+    procedure set_import_mode(p_enabled in boolean);
+    function in_import return boolean;
+end pkg_bank_session;
+/
+
+CREATE or REPLACE Package Body pkg_bank_session
+as
+    g_kind    varchar2(10);
+    g_id      number;
+    g_import  boolean := false;
+
+    function is_owner return boolean is
+    begin
+        return SYS_CONTEXT('USERENV', 'SESSION_USER') = 'BANK_OWNER';
+    end is_owner;
+
+    procedure require_role(p_kind in varchar2) is
+    begin
+        if is_owner then
+            return;
+        end if;
+
+        if (p_kind = 'CLIENT' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT'))
+            or (p_kind = 'EMPLOYEE' and (
+                DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_EMP')
+                or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_SENIOR_EMP')
+                or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')))
+            or (p_kind = 'ADMIN' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN'))
+            or (p_kind = 'REGISTER' and (
+                DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT')
+                or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')))
+        then
+            return;
+        end if;
+
+        RAISE_APPLICATION_ERROR(-20120, 'Роль Oracle не разрешает это действие.');
+    end require_role;
+
+    procedure set_identity(p_kind in varchar2, p_id in number) is
+    begin
+        g_kind := p_kind;
+        g_id := p_id;
+    end set_identity;
+
+    procedure clear_identity is
+    begin
+        g_kind := null;
+        g_id := null;
+    end clear_identity;
+
+    procedure require_identity(p_kind in varchar2, p_id in number) is
+        v_count number;
+    begin
+        if p_id is null then
+            RAISE_APPLICATION_ERROR(-20121, 'Не указан идентификатор учётной записи.');
+        end if;
+
+        if is_owner or (p_kind = 'CLIENT' and g_import) then
+            return;
+        end if;
+
+        require_role(p_kind);
+        if g_kind is null or g_kind <> p_kind or g_id is null or g_id <> p_id then
+            RAISE_APPLICATION_ERROR(-20121, 'Действие доступно только для учётной записи текущего сеанса.');
+        end if;
+
+        if p_kind = 'CLIENT' then
+            select count(*) into v_count
+            from BankUsers
+            where user_id = p_id and user_status = 'ACTIVE'
+              and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
+
+            if v_count = 0 then
+                RAISE_APPLICATION_ERROR(-20101, 'Учётная запись клиента не активна.');
+            end if;
+        end if;
+    end require_identity;
+
+    procedure require_admin is
+        v_count number;
+    begin
+        if is_owner then
+            return;
+        end if;
+
+        require_identity('ADMIN', g_id);
+        select count(*) into v_count
+        from Administrators
+        where admin_id = g_id and admin_status = 'ACTIVE'
+          and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
+
+        if v_count = 0 then
+            RAISE_APPLICATION_ERROR(-20401, 'Учётная запись администратора не активна.');
+        end if;
+    end require_admin;
+
+    procedure set_import_mode(p_enabled in boolean) is
+    begin
+        g_import := p_enabled;
+    end set_import_mode;
+
+    function in_import return boolean is
+    begin
+        return g_import;
+    end in_import;
+end pkg_bank_session;
+/
+
 CREATE or REPLACE Package pkg_bank_auth
     authid definer
 as
@@ -337,6 +455,8 @@ as
         p_ip       in varchar2 default null,
         p_admin_id out number
     );
+
+    procedure logout;
 
     procedure verify_card_pin(
         p_card_id in number,
@@ -407,7 +527,7 @@ as
 
         update Employees
         set failed_login_attempts = v_next,
-            login_locked_until    = case when v_next >= 7 then SYSTIMESTAMP + interval '3650' day else nvl(v_until, login_locked_until) end,
+            login_locked_until    = case when v_next >= 7 then SYSTIMESTAMP + NUMTODSINTERVAL(3650, 'DAY') else nvl(v_until, login_locked_until) end,
             employee_status       = case when v_next >= 7 then 'DISMISSED' else employee_status end
         where employee_id = p_employee_id;
 
@@ -520,6 +640,7 @@ as
         v_pass_no varchar2(64)  := upper(trim(p_passport_number));
         v_pers_no varchar2(64)  := upper(trim(p_personal_number));
     begin
+        pkg_bank_session.require_role('REGISTER');
         savepoint sp_reg;
 
         if trim(p_first_name) is null or trim(p_last_name) is null then
@@ -580,6 +701,8 @@ as
     ) is
         v_rec BankUsers%rowtype;
     begin
+        pkg_bank_session.clear_identity;
+        pkg_bank_session.require_role('CLIENT');
         begin
             select * into v_rec
             from BankUsers
@@ -625,6 +748,7 @@ as
         );
         commit;
         p_user_id := v_rec.user_id;
+        pkg_bank_session.set_identity('CLIENT', p_user_id);
     end login_client;
 
     procedure login_employee(
@@ -635,6 +759,8 @@ as
     ) is
         v_rec Employees%rowtype;
     begin
+        pkg_bank_session.clear_identity;
+        pkg_bank_session.require_role('EMPLOYEE');
         begin
             select * into v_rec
             from Employees
@@ -674,6 +800,7 @@ as
         );
         commit;
         p_employee_id := v_rec.employee_id;
+        pkg_bank_session.set_identity('EMPLOYEE', p_employee_id);
     end login_employee;
 
     procedure login_admin(
@@ -684,6 +811,8 @@ as
     ) is
         v_rec Administrators%rowtype;
     begin
+        pkg_bank_session.clear_identity;
+        pkg_bank_session.require_role('ADMIN');
         begin
             select * into v_rec
             from Administrators
@@ -723,7 +852,13 @@ as
         );
         commit;
         p_admin_id := v_rec.admin_id;
+        pkg_bank_session.set_identity('ADMIN', p_admin_id);
     end login_admin;
+
+    procedure logout is
+    begin
+        pkg_bank_session.clear_identity;
+    end logout;
 
     procedure verify_card_pin(
         p_card_id in number,
@@ -735,6 +870,7 @@ as
         v_owner_id  number;
         v_pin_check raw(32);
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         begin
             select bcd.*, ba.owner_id
             into v_card.card_id, v_card.account_id, v_card.card_type_code, v_card.issued_by,
@@ -788,6 +924,141 @@ end pkg_bank_auth;
 -- =============================================================================
 -- 4. ПУБЛИЧНЫЙ ПАКЕТ: pkg_bank_client_api (операции клиента, перевод по телефону)
 -- =============================================================================
+-- Внутренние расчёты процентов и правила пополнения срочного вклада.
+CREATE or REPLACE Package pkg_bank_interest authid definer as
+    function annual_rate(p_code in varchar2, p_day in date) return number;
+    procedure open_products(p_cursor out sys_refcursor);
+    procedure credit_account(p_account in BankAccounts%rowtype, p_amount in number);
+    procedure accrue(p_today in date);
+end pkg_bank_interest;
+/
+
+CREATE or REPLACE Package Body pkg_bank_interest as
+    function annual_rate(p_code in varchar2, p_day in date) return number is
+        v_rate number;
+    begin
+        select max(annual_rate) keep (dense_rank last order by effective_on)
+        into v_rate
+        from InterestRates
+        where product_code = p_code and effective_on <= trunc(p_day);
+        return v_rate;
+    end annual_rate;
+
+    procedure open_products(p_cursor out sys_refcursor) is
+    begin
+        open p_cursor for
+            select product_code, product_name, account_type, currency_code, term_months, min_amount,
+                   pkg_bank_interest.annual_rate(product_code, sysdate) as annual_interest_rate
+            from InterestProducts
+            order by account_type, currency_code, product_code;
+    end open_products;
+
+    procedure credit_account(p_account in BankAccounts%rowtype, p_amount in number) is
+        v_product InterestProducts%rowtype;
+        v_funded_on date;
+    begin
+        if p_account.account_type = 'DEPOSIT' and p_account.interest_product_code is not null then
+            if p_account.deposit_funded_on is not null then
+                RAISE_APPLICATION_ERROR(-20224, 'Срочный вклад пополняется только один раз.');
+            end if;
+            select * into v_product from InterestProducts where product_code = p_account.interest_product_code;
+            if p_amount < v_product.min_amount then
+                RAISE_APPLICATION_ERROR(-20225, 'Сумма первого взноса меньше минимальной по тарифу.');
+            end if;
+
+            v_funded_on := trunc(sysdate);
+            update BankAccounts
+            set balance = balance + p_amount,
+                deposit_funded_on = v_funded_on,
+                deposit_due_on = ADD_MONTHS(v_funded_on, v_product.term_months)
+            where account_id = p_account.account_id;
+        else
+            update BankAccounts set balance = balance + p_amount where account_id = p_account.account_id;
+        end if;
+    end credit_account;
+
+    procedure post_interest(
+        p_account_id in number, p_amount in number, p_on in date, p_details in varchar2
+    ) is
+    begin
+        if p_amount > 0 then
+            insert into Operations (
+                to_account_id, operation_type, operation_status, amount, description, created_at
+            ) values (
+                p_account_id, 'INTEREST', 'COMPLETED', p_amount, p_details, cast(p_on as timestamp)
+            );
+            update BankAccounts set balance = balance + p_amount where account_id = p_account_id;
+        end if;
+    end post_interest;
+
+    procedure accrue_savings(p_account in BankAccounts%rowtype, p_today in date) is
+        v_day date := p_account.interest_through + 1;
+        v_balance number;
+        v_rate number;
+        v_raw number;
+        v_amount number;
+        v_remainder number := p_account.interest_remainder;
+    begin
+        while v_day < p_today loop
+            -- Остаток на конец дня восстанавливается по журналу, в том числе после пропуска задания.
+            select nvl(sum(case direction when 'CREDIT' then amount else -amount end), 0)
+            into v_balance
+            from v_account_history
+            where account_id = p_account.account_id and operation_status = 'COMPLETED'
+              and created_at < cast(v_day + 1 as timestamp);
+
+            v_rate := annual_rate(p_account.interest_product_code, v_day);
+            v_raw := greatest(0, v_balance) * nvl(v_rate, 0) / 36500 + v_remainder;
+            v_amount := trunc(v_raw, 2);
+            v_remainder := trunc(v_raw - v_amount, 10);
+            post_interest(p_account.account_id, v_amount, v_day + 1,
+                'Проценты за ' || to_char(v_day, 'YYYY-MM-DD'));
+            v_day := v_day + 1;
+        end loop;
+
+        update BankAccounts
+        set interest_through = p_today - 1, interest_remainder = v_remainder
+        where account_id = p_account.account_id;
+    end accrue_savings;
+
+    procedure accrue(p_today in date) is
+        v_account BankAccounts%rowtype;
+        v_day date := least(trunc(p_today), trunc(sysdate));
+        v_amount number;
+    begin
+        for a in (
+            select account_id from BankAccounts
+            where interest_product_code is not null and account_status <> 'CLOSED'
+              and ((account_type = 'SAVINGS' and interest_through < v_day - 1)
+                or (account_type = 'DEPOSIT' and deposit_due_on <= v_day and deposit_paid_on is null))
+            order by account_id
+        ) loop
+            select * into v_account from BankAccounts
+            where account_id = a.account_id
+            for update wait 5;
+
+            -- После получения блокировки повторно проверяем, не обработал ли счёт другой сеанс.
+            if v_account.account_status <> 'CLOSED' then
+                if v_account.account_type = 'SAVINGS' and v_account.interest_through < v_day - 1 then
+                    accrue_savings(v_account, v_day);
+                elsif v_account.account_type = 'DEPOSIT' and v_account.deposit_due_on <= v_day
+                    and v_account.deposit_paid_on is null then
+                    v_amount := round(v_account.balance * v_account.annual_interest_rate
+                        * (v_account.deposit_due_on - v_account.deposit_funded_on) / 36500, 2);
+                    post_interest(v_account.account_id, v_amount, v_account.deposit_due_on, 'Проценты по срочному вкладу');
+                    update BankAccounts set deposit_paid_on = v_day where account_id = v_account.account_id;
+                end if;
+            end if;
+            commit;
+        end loop;
+    exception
+        when others then
+            rollback;
+            raise;
+    end accrue;
+end pkg_bank_interest;
+/
+
 CREATE or REPLACE Package pkg_bank_client_api
     authid definer
 as
@@ -837,6 +1108,8 @@ as
         p_user_id in number,
         p_cursor  out sys_refcursor
     );
+
+    procedure get_interest_products(p_user_id in number, p_cursor out sys_refcursor);
 
     procedure get_my_cards(
         p_user_id in number,
@@ -956,6 +1229,15 @@ as
             RAISE_APPLICATION_ERROR(-20204, 'Счёт списания не активен (' || v_from_acc.account_status || ').');
         end if;
 
+        if v_from_acc.account_type = 'DEPOSIT' and v_from_acc.interest_product_code is not null
+            and v_from_acc.deposit_paid_on is null then
+            RAISE_APPLICATION_ERROR(-20223, 'Расходы со вклада доступны после окончания срока и выплаты процентов.');
+        end if;
+
+        if v_from_acc.debt_due_at <= SYSDATE then
+            RAISE_APPLICATION_ERROR(-20222, 'Срок погашения овердрафта истёк. Пополните счёт до нулевого остатка.');
+        end if;
+
         if v_from_acc.balance - p_amount < -v_from_acc.overdraft_limit then
             RAISE_APPLICATION_ERROR(-20207, 'Недостаточно средств на счёте списания.');
         end if;
@@ -1061,9 +1343,7 @@ as
         where account_id = p_from_account_id;
 
         if p_to_account_id is not null then
-            update BankAccounts
-            set balance = balance + p_amount
-            where account_id = p_to_account_id;
+            pkg_bank_interest.credit_account(v_to_acc, p_amount);
         end if;
 
         pkg_bank_audit.log_event(
@@ -1074,7 +1354,9 @@ as
             p_details     => p_operation_type || ' на сумму ' || to_char(p_amount, 'FM999999999999990.00') || ' ' || v_from_acc.currency_code
         );
 
-        commit;
+        if not pkg_bank_session.in_import then
+            commit;
+        end if;
     exception
         when others then
             rollback to sp_op;
@@ -1099,6 +1381,7 @@ as
     ) is
         v_to_account_id number;
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         begin
             select account_id into v_to_account_id
             from BankAccounts
@@ -1137,6 +1420,7 @@ as
         v_recip_kyc         char(1);
         v_to_account_number varchar2(34 char);
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         if v_phone is null or not regexp_like(v_phone, '^\+[0-9]{10,15}$') then
             pkg_bank_audit.log_event_auto('INSERT', p_user_id => p_user_id, p_details => 'Перевод по телефону: некорректный формат номера');
             RAISE_APPLICATION_ERROR(-20210, 'Некорректный формат номера телефона получателя (ожидается + и 10-15 цифр).');
@@ -1175,6 +1459,7 @@ as
                 where owner_id = v_recip_user_id
                   and currency_code = v_from_currency
                   and account_status = 'ACTIVE'
+                  and (account_type <> 'DEPOSIT' or interest_product_code is null)
                 order by case account_type when 'CURRENT' then 1 when 'SAVINGS' then 2 else 3 end, account_id
             )
             where rownum = 1;
@@ -1204,6 +1489,7 @@ as
         p_operation_id    out number
     ) is
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         execute_debit_operation(
             p_user_id         => p_user_id,
             p_from_account_id => p_from_account_id,
@@ -1224,6 +1510,7 @@ as
         p_operation_id    out number
     ) is
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         execute_debit_operation(
             p_user_id         => p_user_id,
             p_from_account_id => p_from_account_id,
@@ -1241,6 +1528,7 @@ as
         p_cursor  out sys_refcursor
     ) is
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         open p_cursor for
             select bu.user_id,
                    bu.first_name,
@@ -1268,20 +1556,34 @@ as
         p_cursor  out sys_refcursor
     ) is
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         open p_cursor for
             select account_id, account_number, currency_code, account_type,
-                   account_status, balance, overdraft_limit, annual_interest_rate,
-                   daily_limit, operation_limit, opened_at, closed_at
+                   account_status, balance, overdraft_limit,
+                   case when account_type = 'SAVINGS' and interest_product_code is not null
+                        then pkg_bank_interest.annual_rate(interest_product_code, sysdate)
+                        else annual_interest_rate
+                   end as annual_interest_rate,
+                   daily_limit, operation_limit, opened_at, closed_at,
+                   greatest(-balance, 0) as debt_amount, debt_due_at,
+                   interest_product_code, deposit_funded_on, deposit_due_on, deposit_paid_on
             from BankAccounts
             where owner_id = p_user_id
             order by opened_at desc;
     end get_my_accounts;
+
+    procedure get_interest_products(p_user_id in number, p_cursor out sys_refcursor) is
+    begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
+        pkg_bank_interest.open_products(p_cursor);
+    end get_interest_products;
 
     procedure get_my_cards(
         p_user_id in number,
         p_cursor  out sys_refcursor
     ) is
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         open p_cursor for
             select cm.card_id, cm.account_id, cm.account_number, cm.currency_code,
                    cm.card_type_code, cm.card_type_name, cm.card_daily_limit,
@@ -1302,6 +1604,7 @@ as
     ) is
         v_owner_id number;
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         begin
             select owner_id into v_owner_id
             from BankAccounts
@@ -1334,6 +1637,7 @@ as
     ) is
         v_owner_id number;
     begin
+        pkg_bank_session.require_identity('CLIENT', p_user_id);
         begin
             select owner_id into v_owner_id
             from BankAccounts
@@ -1391,7 +1695,8 @@ as
         p_overdraft_limit      in number default 0,
         p_annual_interest_rate in number default 0,
         p_account_id           out number,
-        p_account_number       out varchar2
+        p_account_number       out varchar2,
+        p_interest_product     in varchar2 default null
     );
 
     procedure issue_card(
@@ -1445,6 +1750,7 @@ as
     procedure require_active_employee(p_employee_id in number) is
         v_status varchar2(20);
     begin
+        pkg_bank_session.require_identity('EMPLOYEE', p_employee_id);
         select employee_status into v_status
         from Employees
         where employee_id = p_employee_id;
@@ -1467,11 +1773,17 @@ as
         p_overdraft_limit      in number default 0,
         p_annual_interest_rate in number default 0,
         p_account_id           out number,
-        p_account_number       out varchar2
+        p_account_number       out varchar2,
+        p_interest_product     in varchar2 default null
     ) is
         v_user_status varchar2(20);
         v_kyc         char(1);
         v_seq_val     number;
+        v_type        varchar2(20) := upper(trim(p_account_type));
+        v_product     varchar2(24) := upper(trim(p_interest_product));
+        v_rate        number := p_annual_interest_rate;
+        v_through     date;
+        v_match       number;
     begin
         require_active_employee(p_employee_id);
 
@@ -1489,15 +1801,32 @@ as
             RAISE_APPLICATION_ERROR(-20302, 'Открытие счёта возможно только для активного клиента с пройденным KYC.');
         end if;
 
+        if v_type in ('SAVINGS', 'DEPOSIT') then
+            if v_type = 'SAVINGS' then
+                v_product := nvl(v_product, 'SAV_' || upper(trim(p_currency_code)));
+                v_through := trunc(sysdate) - 1;
+            end if;
+            select count(*) into v_match from InterestProducts
+            where product_code = v_product and account_type = v_type
+              and currency_code = upper(trim(p_currency_code));
+            v_rate := pkg_bank_interest.annual_rate(v_product, sysdate);
+            if v_match = 0 or v_rate is null then
+                RAISE_APPLICATION_ERROR(-20312, 'Выберите действующий тариф для типа и валюты счёта.');
+            end if;
+        elsif v_product is not null then
+            RAISE_APPLICATION_ERROR(-20312, 'Тариф применяется только к сберегательным счетам и вкладам.');
+        end if;
+
         v_seq_val        := seq_iban_account_no.nextval;
         p_account_number := 'BY13BNKB3012' || lpad(to_char(v_seq_val), 16, '0');
 
         insert into BankAccounts (
             owner_id, currency_code, opened_by, account_number, account_type,
-            overdraft_limit, annual_interest_rate, daily_limit, operation_limit
+            overdraft_limit, annual_interest_rate, daily_limit, operation_limit,
+            interest_product_code, interest_through
         ) values (
-            p_owner_id, upper(trim(p_currency_code)), p_employee_id, p_account_number, upper(trim(p_account_type)),
-            p_overdraft_limit, p_annual_interest_rate, p_daily_limit, p_operation_limit
+            p_owner_id, upper(trim(p_currency_code)), p_employee_id, p_account_number, v_type,
+            p_overdraft_limit, v_rate, p_daily_limit, p_operation_limit, v_product, v_through
         ) returning account_id into p_account_id;
 
         pkg_bank_audit.log_event(
@@ -1726,6 +2055,16 @@ end pkg_bank_employee_api;
 CREATE or REPLACE Package pkg_bank_senior_emp_api
     authid definer
 as
+    procedure create_interest_product(
+        p_employee_id in number, p_code in varchar2, p_name in varchar2,
+        p_type in varchar2, p_currency in varchar2, p_rate in number,
+        p_term_months in number default null, p_min_amount in number default 0
+    );
+
+    procedure set_interest_rate(
+        p_employee_id in number, p_code in varchar2, p_rate in number, p_effective_on in date
+    );
+
     procedure verify_client_kyc(
         p_employee_id in number,
         p_user_id     in number
@@ -1775,6 +2114,7 @@ as
     procedure require_active_employee(p_employee_id in number) is
         v_status varchar2(20);
     begin
+        pkg_bank_session.require_identity('EMPLOYEE', p_employee_id);
         select employee_status into v_status
         from Employees
         where employee_id = p_employee_id;
@@ -1786,6 +2126,64 @@ as
         when no_data_found then
             RAISE_APPLICATION_ERROR(-20301, 'Сотрудник не найден.');
     end require_active_employee;
+
+    procedure create_interest_product(
+        p_employee_id in number, p_code in varchar2, p_name in varchar2,
+        p_type in varchar2, p_currency in varchar2, p_rate in number,
+        p_term_months in number default null, p_min_amount in number default 0
+    ) is
+        v_code varchar2(24) := upper(trim(p_code));
+    begin
+        savepoint sp_interest_product;
+        require_active_employee(p_employee_id);
+        if p_term_months is not null and p_term_months <> trunc(p_term_months) then
+            RAISE_APPLICATION_ERROR(-20313, 'Срок вклада задаётся целым числом месяцев.');
+        end if;
+
+        insert into InterestProducts (product_code, product_name, account_type, currency_code, term_months, min_amount)
+        values (v_code, trim(p_name), upper(trim(p_type)), upper(trim(p_currency)), p_term_months, p_min_amount);
+        insert into InterestRates (product_code, effective_on, annual_rate)
+        values (v_code, trunc(sysdate), p_rate);
+
+        pkg_bank_audit.log_event(
+            p_action_type => 'INSERT', p_employee_id => p_employee_id, p_entity_name => 'InterestProducts',
+            p_entity_id => 0, p_details => 'Создан тариф ' || v_code
+        );
+        commit;
+    exception
+        when others then
+            rollback to sp_interest_product;
+            raise;
+    end create_interest_product;
+
+    procedure set_interest_rate(
+        p_employee_id in number, p_code in varchar2, p_rate in number, p_effective_on in date
+    ) is
+        v_code varchar2(24) := upper(trim(p_code));
+    begin
+        savepoint sp_interest_rate;
+        require_active_employee(p_employee_id);
+        if p_effective_on is null or trunc(p_effective_on) <= trunc(sysdate) then
+            RAISE_APPLICATION_ERROR(-20313, 'Новую ставку можно назначить начиная с завтрашнего дня.');
+        end if;
+
+        merge into InterestRates r
+        using (select v_code as product_code, trunc(p_effective_on) as effective_on from dual) src
+        on (r.product_code = src.product_code and r.effective_on = src.effective_on)
+        when matched then update set r.annual_rate = p_rate
+        when not matched then insert (product_code, effective_on, annual_rate)
+        values (src.product_code, src.effective_on, p_rate);
+
+        pkg_bank_audit.log_event(
+            p_action_type => 'UPDATE', p_employee_id => p_employee_id, p_entity_name => 'InterestProducts',
+            p_entity_id => 0, p_details => 'Изменена ставка тарифа ' || v_code
+        );
+        commit;
+    exception
+        when others then
+            rollback to sp_interest_rate;
+            raise;
+    end set_interest_rate;
 
     procedure verify_client_kyc(
         p_employee_id in number,
@@ -1881,6 +2279,7 @@ as
         v_acc          BankAccounts%rowtype;
         v_owner_status varchar2(20);
     begin
+        savepoint sp_cash_deposit;
         require_active_employee(p_employee_id);
 
         if p_amount is null or p_amount <= 0 or p_amount <> round(p_amount, 2) then
@@ -1913,15 +2312,13 @@ as
             RAISE_APPLICATION_ERROR(-20208, 'Превышен максимально допустимый баланс счёта.');
         end if;
 
+        pkg_bank_interest.credit_account(v_acc, p_amount);
+
         insert into Operations (
             from_account_id, to_account_id, operation_type, operation_status, amount, description
         ) values (
             null, p_account_id, 'DEPOSIT', 'COMPLETED', p_amount, nvl(trim(p_description), 'Пополнение счёта в кассе')
         ) returning operation_id into p_operation_id;
-
-        update BankAccounts
-        set balance = balance + p_amount
-        where account_id = p_account_id;
 
         pkg_bank_audit.log_event(
             p_action_type => 'INSERT',
@@ -1931,6 +2328,10 @@ as
             p_details     => 'Пополнение счёта ' || v_acc.account_number || ' на ' || to_char(p_amount, 'FM999999999999990.00') || ' ' || v_acc.currency_code
         );
         commit;
+    exception
+        when others then
+            rollback to sp_cash_deposit;
+            raise;
     end deposit_cash;
 
     procedure update_account_limits(
@@ -2048,6 +2449,10 @@ as
             RAISE_APPLICATION_ERROR(-20309, 'Счёт уже закрыт.');
         end if;
 
+        if v_acc.account_type = 'SAVINGS' and v_acc.interest_through < trunc(sysdate) - 1 then
+            RAISE_APPLICATION_ERROR(-20314, 'Перед закрытием нужно завершить начисление процентов за прошедшие дни.');
+        end if;
+
         if v_acc.balance <> 0 then
             RAISE_APPLICATION_ERROR(-20310, 'Нельзя закрыть счёт с ненулевым балансом (' || v_acc.balance || ').');
         end if;
@@ -2085,6 +2490,13 @@ end pkg_bank_senior_emp_api;
 CREATE or REPLACE Package pkg_bank_admin_api
     authid definer
 as
+    procedure set_oracle_role(
+        p_admin_id in number,
+        p_username in varchar2,
+        p_role     in varchar2,
+        p_grant    in number
+    );
+
     procedure create_employee(
         p_admin_id      in number,
         p_first_name    in varchar2,
@@ -2152,6 +2564,8 @@ as
     procedure require_active_admin(p_admin_id in number) is
         v_status varchar2(20);
     begin
+        pkg_bank_session.require_identity('ADMIN', p_admin_id);
+        pkg_bank_session.require_admin;
         select admin_status into v_status
         from Administrators
         where admin_id = p_admin_id;
@@ -2163,6 +2577,39 @@ as
         when no_data_found then
             RAISE_APPLICATION_ERROR(-20401, 'Администратор не найден.');
     end require_active_admin;
+
+    procedure set_oracle_role(
+        p_admin_id in number,
+        p_username in varchar2,
+        p_role     in varchar2,
+        p_grant    in number
+    ) is
+        v_username varchar2(128) := upper(trim(p_username));
+        v_role     varchar2(128) := upper(trim(p_role));
+    begin
+        require_active_admin(p_admin_id);
+
+        if v_username is null or v_username not in ('BANK_CLIENT', 'BANK_EMP', 'BANK_SENIOR_EMP')
+            or v_role is null or v_role not in ('RL_BANK_CLIENT', 'RL_BANK_EMP', 'RL_BANK_SENIOR_EMP', 'RL_BANK_ADMIN')
+            or p_grant is null or p_grant not in (0, 1)
+        then
+            RAISE_APPLICATION_ERROR(-20408, 'Допустимы только прикладные роли и управляемые учётные записи банка.');
+        end if;
+
+        if p_grant = 1 then
+            execute immediate 'GRANT ' || v_role || ' TO ' || v_username;
+        else
+            execute immediate 'REVOKE ' || v_role || ' FROM ' || v_username;
+        end if;
+
+        pkg_bank_audit.log_event_auto(
+            p_action_type => 'UPDATE',
+            p_admin_id    => p_admin_id,
+            p_entity_name => 'OracleRole',
+            p_entity_id   => p_admin_id,
+            p_details     => case when p_grant = 1 then 'GRANT ' else 'REVOKE ' end || v_role || ' / ' || v_username
+        );
+    end set_oracle_role;
 
     procedure create_employee(
         p_admin_id      in number,
@@ -2530,6 +2977,8 @@ as
     procedure require_active_admin(p_admin_id in number) is
         v_status varchar2(20);
     begin
+        pkg_bank_session.require_identity('ADMIN', p_admin_id);
+        pkg_bank_session.require_admin;
         select admin_status into v_status
         from Administrators
         where admin_id = p_admin_id;
@@ -2827,9 +3276,18 @@ as
     ) is
         v_owner_id number;
         v_op_id    number;
+        v_items    JSON_ARRAY_T;
     begin
+        savepoint sp_import_ops;
         require_active_admin(p_admin_id);
         validate_json_text(p_json);
+        begin
+            v_items := JSON_ARRAY_T.parse(p_json);
+        exception
+            when others then
+                RAISE_APPLICATION_ERROR(-20501, 'Ожидается JSON-массив операций.');
+        end;
+        pkg_bank_session.set_import_mode(true);
         p_processed_count := 0;
 
         for r in (
@@ -2845,7 +3303,7 @@ as
                     from_account_id   number            path '$.fromAccountId'   error on error,
                     to_account_number varchar2(34 char) path '$.toAccountNumber' null on empty,
                     operation_type    varchar2(20 char) path '$.operationType'   error on error,
-                    amount            number(17, 2)     path '$.amount'          error on error,
+                    amount            number     path '$.amount'          error on error,
                     description       varchar2(250 char) path '$.description'    null on empty,
                     card_id           number            path '$.cardId'          null on empty
                 )
@@ -2888,7 +3346,13 @@ as
             p_entity_id   => p_admin_id,
             p_details     => 'Импорт и проведение операций из JSON: ' || p_processed_count
         );
+        pkg_bank_session.set_import_mode(false);
         commit;
+    exception
+        when others then
+            pkg_bank_session.set_import_mode(false);
+            rollback to sp_import_ops;
+            raise;
     end import_operations_json;
 end pkg_bank_json_api;
 /

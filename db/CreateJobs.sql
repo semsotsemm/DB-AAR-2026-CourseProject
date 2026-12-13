@@ -4,6 +4,7 @@
 --   1. JOB_EXPIRE_OLD_CARDS   - перевод просроченных карт в статус EXPIRED
 --   2. JOB_UNFREEZE_LOCKS     - снятие истёкших временных заморозок входа и PIN
 --   3. JOB_REFRESH_DAILY_MV   - обновление материализованного представления статистики
+--   4. JOB_ACCRUE_INTEREST    - начисление процентов и завершение срочных вкладов
 -- =============================================================================
 
 CREATE or REPLACE Package pkg_bank_jobs
@@ -12,6 +13,7 @@ as
     procedure expire_old_cards;
     procedure unfreeze_expired_locks;
     procedure refresh_daily_stats_mv;
+    procedure accrue_interest;
 
     procedure setup_jobs;
     procedure run_job_now(p_job_name in varchar2);
@@ -27,6 +29,7 @@ as
     procedure expire_old_cards is
         v_cnt number;
     begin
+        pkg_bank_session.require_admin;
         update BankCards
         set card_status = 'EXPIRED'
         where card_status in ('ACTIVE', 'FROZEN')
@@ -48,6 +51,7 @@ as
         v_users_cnt number;
         v_cards_cnt number;
     begin
+        pkg_bank_session.require_admin;
         update BankUsers
         set user_status           = case when user_status = 'FROZEN' and kyc_verified = '1' then 'ACTIVE' else user_status end,
             failed_login_attempts = 0,
@@ -79,8 +83,15 @@ as
 
     procedure refresh_daily_stats_mv is
     begin
+        pkg_bank_session.require_admin;
         DBMS_MVIEW.REFRESH('MV_DAILY_OPERATIONS_STATS', 'C');
     end refresh_daily_stats_mv;
+
+    procedure accrue_interest is
+    begin
+        pkg_bank_session.require_admin;
+        pkg_bank_interest.accrue(trunc(sysdate));
+    end accrue_interest;
 
     procedure drop_job_silent(p_job_name in varchar2) is
     begin
@@ -94,6 +105,7 @@ as
 
     procedure setup_jobs is
     begin
+        pkg_bank_session.require_admin;
         drop_jobs;
 
         DBMS_SCHEDULER.CREATE_JOB(
@@ -125,32 +137,47 @@ as
             enabled         => true,
             comments        => 'Обновление материализованного представления суточной статистики'
         );
+        DBMS_SCHEDULER.CREATE_JOB(
+            job_name        => 'JOB_ACCRUE_INTEREST',
+            job_type        => 'STORED_PROCEDURE',
+            job_action      => 'PKG_BANK_JOBS.ACCRUE_INTEREST',
+            start_date      => SYSTIMESTAMP,
+            repeat_interval => 'FREQ=DAILY;BYHOUR=0;BYMINUTE=10;BYSECOND=0',
+            enabled         => true,
+            comments        => 'Проценты по сберегательным счетам и срочным вкладам'
+        );
     end setup_jobs;
 
     procedure run_job_now(p_job_name in varchar2) is
     begin
+        pkg_bank_session.require_admin;
         DBMS_SCHEDULER.RUN_JOB(job_name => upper(trim(p_job_name)), use_current_session => false);
     end run_job_now;
 
     procedure pause_job(p_job_name in varchar2) is
     begin
+        pkg_bank_session.require_admin;
         DBMS_SCHEDULER.DISABLE(name => upper(trim(p_job_name)), force => true);
     end pause_job;
 
     procedure resume_job(p_job_name in varchar2) is
     begin
+        pkg_bank_session.require_admin;
         DBMS_SCHEDULER.ENABLE(name => upper(trim(p_job_name)));
     end resume_job;
 
     procedure drop_jobs is
     begin
+        pkg_bank_session.require_admin;
         drop_job_silent('JOB_EXPIRE_OLD_CARDS');
         drop_job_silent('JOB_UNFREEZE_LOCKS');
         drop_job_silent('JOB_REFRESH_DAILY_MV');
+        drop_job_silent('JOB_ACCRUE_INTEREST');
     end drop_jobs;
 
     procedure get_jobs_status(p_cursor out sys_refcursor) is
     begin
+        pkg_bank_session.require_admin;
         open p_cursor for
             select j.job_name,
                    j.enabled,

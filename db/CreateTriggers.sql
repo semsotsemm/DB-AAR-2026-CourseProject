@@ -56,3 +56,18 @@ CREATE or REPLACE Trigger trg_accounts_no_delete
         RAISE_APPLICATION_ERROR(-20904, 'Физическое удаление счетов запрещено; используйте закрытие счёта.');
     end;
 /
+
+-- Срок овердрафта сохраняется до полного погашения долга.
+CREATE or REPLACE Trigger trg_ba_credit_due_date
+    BEFORE INSERT or UPDATE of balance, account_type on BankAccounts
+    for each row
+BEGIN
+    if :NEW.account_type <> 'CREDIT' or :NEW.balance >= 0 then
+        :NEW.debt_due_at := null;
+    elsif inserting or :OLD.debt_due_at is null then
+        :NEW.debt_due_at := ADD_MONTHS(SYSDATE, 2);
+    else
+        :NEW.debt_due_at := :OLD.debt_due_at;
+    end if;
+END;
+/
