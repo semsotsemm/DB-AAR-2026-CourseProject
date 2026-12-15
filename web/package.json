@@ -1,0 +1,16 @@
+{
+  "name": "saldo-bank-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.2.8",
+    "chart.js": "^4.5.1",
+    "express": "^5.2.1",
+    "lucide-static": "^0.562.0",
+    "oracledb": "^6.10.0",
+    "sharp": "^0.34.5"
+  }
+}
