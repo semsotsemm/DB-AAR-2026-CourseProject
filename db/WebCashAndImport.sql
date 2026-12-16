@@ -29,7 +29,6 @@ create or replace package body pkg_web_cash_data as
         v_account number;
         v_size number;
         v_valid number;
-        v_rows number;
         v_date timestamp;
         v_delta number;
     begin
@@ -48,21 +47,11 @@ create or replace package body pkg_web_cash_data as
         from json_table(p_json,'$.operations[*]' error on error columns(
             pos for ordinality, sequence_no number path '$.n' error on error,
             amount number path '$.amount' error on error)) j;
-        if v_size<>100000 or v_valid<>v_size then
-            raise_application_error(-20530,'Демонстрационный файл должен содержать 100 000 пронумерованных записей по 0,01 BYN.');
+        if v_size=0 or v_valid<>v_size then
+            raise_application_error(-20530,'Демонстрационный файл должен содержать пронумерованные записи по 0,01 BYN.');
         end if;
 
-        select (select count(*) from Currencies)+(select count(*) from CardTypes)
-            +(select count(*) from BankUsers)+(select count(*) from UserPassports)
-            +(select count(*) from Employees)+(select count(*) from Administrators)
-            +(select count(*) from BankAccounts)+(select count(*) from BankCards)
-            +(select count(*) from Operations)+(select count(*) from CardOperations)
-            +(select count(*) from AuditLog)+(select count(*) from InterestProducts)
-            +(select count(*) from InterestRates)+(select count(*) from AccountRequests)
-            +(select count(*) from CardRequests)
-        into v_rows from dual;
-        p_count:=100000-v_rows-1;
-        if p_count<=0 then raise_application_error(-20531,'В базе уже набрано 100 000 строк или больше.'); end if;
+        p_count:=v_size;
 
         insert into Operations(from_account_id,to_account_id,operation_type,amount,description,created_at)
         select case when mod(j.pos,2)=0 then v_account end,case when mod(j.pos,2)=1 then v_account end,
@@ -75,7 +64,15 @@ create or replace package body pkg_web_cash_data as
         if v_delta>0 then update BankAccounts set balance=balance+v_delta where account_id=v_account; end if;
         pkg_bank_audit.log_event(p_action_type=>'INSERT',p_admin_id=>p_admin,
             p_entity_name=>'Operations',p_entity_id=>v_account,p_details=>'Демо-импорт JSON: '||p_count||' операций');
-        p_total:=v_rows+p_count+1;
+        select (select count(*) from Currencies)+(select count(*) from CardTypes)
+             +(select count(*) from BankUsers)+(select count(*) from UserPassports)
+             +(select count(*) from Employees)+(select count(*) from Administrators)
+             +(select count(*) from BankAccounts)+(select count(*) from BankCards)
+             +(select count(*) from Operations)+(select count(*) from CardOperations)
+             +(select count(*) from AuditLog)+(select count(*) from InterestProducts)
+             +(select count(*) from InterestRates)+(select count(*) from AccountRequests)
+             +(select count(*) from CardRequests)
+        into p_total from dual;
         commit;
     exception
         when no_data_found then rollback; raise_application_error(-20532,'Демонстрационный счёт Иванова недоступен.');

@@ -4,6 +4,7 @@ import { connectionOptions } from './config.mjs';
 const outputParameter = (type, maxSize) => ({ dir: oracle.BIND_OUT, type, ...(maxSize ? { maxSize } : {}) });
 const outputParameters = {
   autoPin:outputParameter(oracle.STRING,4), image:outputParameter(oracle.BLOB), rows: outputParameter(oracle.CURSOR), id: outputParameter(oracle.NUMBER), iban: outputParameter(oracle.STRING, 128),
+  clientCount: outputParameter(oracle.NUMBER), accountCount: outputParameter(oracle.NUMBER),
   total: outputParameter(oracle.NUMBER), count: outputParameter(oracle.NUMBER), json: outputParameter(oracle.CLOB)
 };
 
@@ -47,7 +48,14 @@ export async function executeProcedure(connection, procedure, values = {}) {
     ? "if :password is null then raise_application_error(-20103,'Введите пароль.'); end if; "
     : '';
   const statement = 'begin ' + passwordCheck + 'BANK_OWNER.' + name + '(' + parameters + '); end;';
-  const result = await connection.execute(statement, binds, { outFormat: oracle.OUT_FORMAT_OBJECT });
+  const previousTimeout = connection.callTimeout;
+  if (name === 'web_import_demo_data') connection.callTimeout = 120_000;
+  let result;
+  try {
+    result = await connection.execute(statement, binds, { outFormat: oracle.OUT_FORMAT_OBJECT });
+  } finally {
+    connection.callTimeout = previousTimeout;
+  }
   const data = result.outBinds ?? {};
 
   if (data.rows) {

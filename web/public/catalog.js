@@ -34,7 +34,7 @@ export const actions = {
   'create-product':action('Создание тарифа','landmark',[product,field('name','Название'),kind,currency,rate,field('term','Срок в месяцах','Для вклада'),field('minimum','Минимальный взнос','Для вклада')],'Создать тариф',{currency:'BYN'}),
   'update-limits':action('Изменение лимитов','sliders-horizontal',[account,daily,limit],'Сохранить лимиты'),
   close:action('Закрытие счёта','lock-keyhole',[account,reason],'Закрыть счёт'),
-  'set-role':action('Выдача или отзыв роли','shield',[field('username','Подключение','BANK_EMP'),field('roleCode','Код роли','RL_BANK_SENIOR_EMP'),field('enabled','Действие','1 — выдать · 0 — отозвать')],'Применить'),
+  'set-role':action('Смена роли сотрудника','shield',[],'Назначить роль'),
   'export-json':action('Экспорт операций','download',[days],'Скачать JSON',{days:30}),
   'import-json':action('Импорт операций','upload',[payload],'Импортировать'),
   'import-currencies':action('Импорт валют','upload',[payload],'Импортировать'),

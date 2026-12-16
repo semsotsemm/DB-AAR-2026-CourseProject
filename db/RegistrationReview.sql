@@ -1,5 +1,6 @@
 create or replace package pkg_registration authid definer as
     procedure pending(p_actor number,p_role varchar2,p_rows out sys_refcursor);
+    procedure recent_decisions(p_actor number,p_role varchar2,p_rows out sys_refcursor);
     procedure application(p_actor number,p_role varchar2,p_client number,p_rows out sys_refcursor);
     procedure decide(p_actor number,p_role varchar2,p_client number,p_decision varchar2,p_reason varchar2);
 end;
@@ -25,6 +26,30 @@ create or replace package body pkg_registration as
             select user_id,last_name,first_name,father_name,registered_at,count(*) over() total
             from BankUsers where user_status='PENDING' and kyc_verified='0'
             order by registered_at,user_id;
+    end;
+
+    procedure recent_decisions(p_actor number,p_role varchar2,p_rows out sys_refcursor) is
+    begin
+        authorize(p_actor,p_role);
+        open p_rows for
+            with decisions as (
+                select entity_id as user_id, action_timestamp, log_id,
+                       case when details like 'Регистрация отклонена.%' then 'REJECTED'
+                            else 'APPROVED' end as decision,
+                       row_number() over (
+                           partition by entity_id order by action_timestamp desc, log_id desc
+                       ) as decision_rank
+                from AuditLog
+                where entity_name='BankUsers' and action_type='UPDATE'
+                  and (details in ('Регистрация подтверждена', 'Подтверждён KYC клиента')
+                       or details like 'Регистрация отклонена.%')
+            )
+            select u.user_id, u.last_name, u.first_name, u.father_name, d.decision,
+                   to_char(d.action_timestamp,'DD.MM.YYYY HH24:MI:SS') as reviewed_at
+            from decisions d join BankUsers u on u.user_id=d.user_id
+            where d.decision_rank=1
+            order by d.action_timestamp desc, d.log_id desc
+            fetch first 10 rows only;
     end;
 
     procedure application(p_actor number,p_role varchar2,p_client number,p_rows out sys_refcursor) is

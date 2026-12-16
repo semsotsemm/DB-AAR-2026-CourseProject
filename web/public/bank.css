@@ -246,3 +246,17 @@ dialog:has(.sample){width:min(960px,95vw)}
 .identity .primary{width:auto;margin:0}
 .identity [hidden]{display:none}
 .identity output:empty{display:none}
+
+[data-lookup][hidden]{display:none}
+[data-lookup] select{width:100%}
+[data-lookup] small:empty{display:none}
+#session-expired{padding:12px 16px;border:1px solid var(--line);border-radius:12px}
+#session-expired a{text-decoration:underline}
+
+.balance-totals{display:flex;flex-wrap:wrap;gap:.4em 1em}
+.history-filter{max-width:450px}
+.account-detail>header{display:flex;align-items:start;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.account-detail>header strong{font-size:1.2em}
+.account-detail>header small{display:block;overflow-wrap:anywhere;color:var(--muted)}
+
+.exchange-panel h2{margin-bottom:18px}

@@ -53,13 +53,22 @@ create or replace package body pkg_bank_requests as
             where p_choice in ('CURRENT:'||currency_code,'CREDIT:'||currency_code);
             v_type:=substr(p_choice,1,instr(p_choice,':')-1);
         end if;
-        insert into AccountRequests(user_id,account_type,currency_code,product_code)
-        values(p_user,v_type,v_currency,v_product) returning request_id into p_id;
+        begin
+            insert into AccountRequests(user_id,account_type,currency_code,product_code)
+            values(p_user,v_type,v_currency,v_product) returning request_id into p_id;
+        exception
+            when dup_val_on_index then
+                -- If the same request is still pending, return its original ID.
+                select request_id into p_id from AccountRequests
+                where user_id=p_user and account_type=v_type and currency_code=v_currency
+                  and (product_code=v_product or (product_code is null and v_product is null))
+                  and status='PENDING';
+                return;
+        end;
         pkg_bank_audit.log_event(p_action_type=>'INSERT',p_user_id=>p_user,p_entity_name=>'AccountRequests',p_entity_id=>p_id);
         commit;
     exception
-        when no_data_found then raise_application_error(-20312,'Выберите доступный счёт или тариф.');
-        when dup_val_on_index then raise_application_error(-20313,'Такая заявка уже на рассмотрении.');
+        when no_data_found then raise_application_error(-20312,'Счёт или тариф сейчас недоступен. Откройте форму ещё раз.');
     end;
 
     procedure list_requests(p_actor number,p_role varchar2,p_rows out sys_refcursor) is

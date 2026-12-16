@@ -48,7 +48,10 @@ set termout on
 SQL
   fi
   review=$(sql "$owner" <<'SQL'
-select count(*) from user_objects where object_name='PKG_REGISTRATION' and object_type='PACKAGE BODY' and status='VALID';
+select count(*) from user_objects
+where object_name='PKG_REGISTRATION' and object_type='PACKAGE BODY' and status='VALID'
+  and exists (select 1 from user_procedures
+              where object_name='PKG_REGISTRATION' and procedure_name='RECENT_DECISIONS');
 SQL
 )
   if [[ $review =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
@@ -56,8 +59,57 @@ SQL
 @RegistrationReview.sql
 SQL
   fi
+  account_request_api=$(sql "$owner" <<'SQL'
+select count(*) from user_source where name='PKG_BANK_REQUESTS' and type='PACKAGE BODY'
+  and text like '%return its original ID%';
+SQL
+)
+  if [[ $account_request_api =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@RequestApi.sql
+SQL
+  fi
+  office_lookup=$(sql "$owner" <<'SQL'
+select count(*) from user_objects where object_name='WEB_OFFICE_LOOKUP' and object_type='PROCEDURE' and status='VALID';
+SQL
+)
+  if [[ $office_lookup =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@WebOfficeLookup.sql
+SQL
+  fi
+  client_activity=$(sql "$owner" <<'SQL'
+select count(*) from user_objects where object_name='WEB_CLIENT_ACTIVITY' and object_type='PROCEDURE' and status='VALID';
+SQL
+)
+  if [[ $client_activity =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@WebClientActivity.sql
+SQL
+  fi
+  demo_import=$(sql "$owner" <<'SQL'
+select count(*) from user_objects
+where object_name='WEB_IMPORT_DEMO_DATA' and object_type='PROCEDURE' and status='VALID'
+  and exists (select 1 from user_source where name='WEB_IMPORT_DEMO_DATA' and type='PROCEDURE' and text like '%procedure check_duplicate_client%');
+SQL
+)
+  if [[ $demo_import =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@WebDemoData.sql
+SQL
+  fi
+  staff_roles=$(sql "$owner" <<'SQL'
+select count(*) from user_objects where object_name='PKG_WEB_STAFF_ROLES' and object_type='PACKAGE BODY' and status='VALID';
+SQL
+)
+  if [[ $staff_roles =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@WebStaffRoles.sql
+SQL
+  fi
   cash_data=$(sql "$owner" <<'SQL'
-select count(*) from user_objects where object_name='PKG_WEB_CASH_DATA' and object_type='PACKAGE BODY' and status='VALID';
+select count(*) from user_objects where object_name='PKG_WEB_CASH_DATA' and object_type='PACKAGE BODY' and status='VALID'
+  and exists (select 1 from user_source where name='PKG_WEB_CASH_DATA' and type='PACKAGE BODY' and text like '%p_count:=v_size%');
 SQL
 )
   if [[ $cash_data =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
@@ -72,9 +124,9 @@ declare
   n number;
 begin
   select count(*) into n from dba_objects where owner='BANK_OWNER' and status='VALID'
-    and ((object_type='PACKAGE BODY' and object_name in ('PKG_BANK_AUTH','PKG_BANK_CLIENT_API','PKG_BANK_EMPLOYEE_API','PKG_BANK_SENIOR_EMP_API','PKG_BANK_ADMIN_API','PKG_BANK_JSON_API','PKG_BANK_REQUESTS','PKG_WEB_REPORTS','PKG_CARD_REQUESTS','PKG_REGISTRATION','PKG_WEB_CASH_DATA'))
-    or (object_type='PROCEDURE' and object_name in ('WEB_LOGIN_DIRECTOR','WEB_LOGIN_EMPLOYEE','WEB_ADMIN_STATS')));
-  if n<>14 then raise_application_error(-20001,'Check BANK_OWNER packages and WebLogin.sql'); end if;
+    and ((object_type='PACKAGE BODY' and object_name in ('PKG_BANK_AUTH','PKG_BANK_CLIENT_API','PKG_BANK_EMPLOYEE_API','PKG_BANK_SENIOR_EMP_API','PKG_BANK_ADMIN_API','PKG_BANK_JSON_API','PKG_BANK_REQUESTS','PKG_WEB_REPORTS','PKG_CARD_REQUESTS','PKG_REGISTRATION','PKG_WEB_CASH_DATA','PKG_WEB_STAFF_ROLES'))
+    or (object_type='PROCEDURE' and object_name in ('WEB_LOGIN_DIRECTOR','WEB_LOGIN_EMPLOYEE','WEB_ADMIN_STATS','WEB_OFFICE_LOOKUP','WEB_CLIENT_ACTIVITY','WEB_IMPORT_DEMO_DATA')));
+  if n<>18 then raise_application_error(-20001,'Check BANK_OWNER packages and WebLogin.sql'); end if;
 end;
 /
 SQL

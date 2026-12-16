@@ -16,7 +16,11 @@ SET SERVEROUTPUT ON SIZE UNLIMITED
 @@RequestApi.sql
 @@CardRequests.sql
 @@RegistrationReview.sql
+@@WebOfficeLookup.sql
+@@WebStaffRoles.sql
+@@WebClientActivity.sql
 @@WebCashAndImport.sql
+@@WebDemoData.sql
 @@12_CreateJobs.sql
 
 DECLARE

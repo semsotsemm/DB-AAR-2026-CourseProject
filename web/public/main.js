@@ -10,7 +10,7 @@ $('#theme').onclick=()=>{
 };
 if($('#menu'))$('#menu').onclick=e=>e.currentTarget.setAttribute('aria-expanded',$('#links').classList.toggle('open'));
 async function post(url,data={}){
- const read=['overview','action/report-page','action/bank-stats','action/log-stats','action/admin-requests','action/my-requests','action/staff-requests','action/cards','action/accounts','action/profile'].includes(url);
+ const read=['overview','action/report-page','action/bank-stats','action/log-stats','action/admin-requests','action/my-requests','action/account-options','action/office-lookup','action/staff-roles','action/staff-requests','action/cards','action/accounts','action/profile'].includes(url);
  let res,result;
  for(let i=0;i<(read?4:1);i++){
    try{
@@ -22,12 +22,17 @@ async function post(url,data={}){
      await new Promise(resolve=>setTimeout(resolve,[500,1250,2500][i]));
    }
  }
- if(res.status===401)location.replace(office&&role!=='client'?'/employee':'/login');
+ if(res.status===401 && office) {
+   const signIn=role==='client'?'/login':'/employee';
+   if(!$('#session-expired'))office.insertAdjacentHTML('afterbegin','<p id="session-expired" role="alert">Сеанс завершён. <a href="'+signIn+'">Войти снова</a></p>');
+   throw Error('Сеанс завершён. Войдите снова, чтобы продолжить.');
+ }
  if(!res.ok)throw Error(result.error);
  return result;
 }
 async function submit(form,fn){
  const button=form.querySelector('button:not([type=button])'), output=form.querySelector('output');
+ if(button.disabled)return;
  button.disabled=true;output.textContent='Выполняется…';output.className='';
  try{await fn(Object.fromEntries(new FormData(form)),output)}
  catch(e){output.className='error';output.textContent=e.message}
@@ -168,9 +173,151 @@ function setupUpload(form){
  zone.ondrop=e=>{e.preventDefault();zone.classList.remove('drag');if(!picker.disabled)read([...e.dataTransfer.files])};
  preview.oninput=()=>{info.textContent='Ввод вручную';send.hidden=false;out.textContent=''};
 }
+const officeOptions = {
+ kind:{CURRENT:'Текущий',SAVINGS:'Сберегательный',DEPOSIT:'Вклад',CREDIT:'Кредитный'},
+ status:{ACTIVE:'Действует',FROZEN:'Заморожена',BLOCKED:'Заблокирована',CLOSED:'Закрыта'}
+};
+
+function renderOfficeField(action, field, selectedValue) {
+ const {key,label,type,placeholder}=field;
+ const employee=['manager','director'].includes(role);
+ let lookup=employee && ['client','account','card','product','currency'].includes(key) ? key : '';
+ if(key==='client' && action==='open-account')lookup='active-client';
+ if(key==='account' && ['deposit','cash-withdraw'].includes(action))lookup='cash-account';
+ if(key==='account' && ['close','update-limits'].includes(action))lookup='active-account';
+ if(action==='create-product' && key==='product')lookup='';
+ if(lookup) {
+   const hint=key==='account'?'Владелец, IBAN или ID':key==='card'?'Держатель, последние цифры или ID':key==='product'?'Название или код':'ФИО или ID';
+   const search=key==='currency'?'':'<label>Поиск — '+label.toLowerCase()+'<input type="search" placeholder="'+hint+'"></label>';
+   return '<div data-lookup="'+lookup+'">'+search+'<label>'+label+'<select name="'+key+'" data-default="'+esc(selectedValue)+'" disabled><option>Загрузка…</option></select></label><small aria-live="polite"></small></div>';
+ }
+ let options=officeOptions[key];
+ if(action==='create-product'&&key==='kind')options={SAVINGS:'Сберегательный',DEPOSIT:'Вклад'};
+ if(options){
+   const choices=Object.entries(options).map(([id,name])=>'<option value="'+id+'" '+(id===selectedValue?'selected':'')+'>'+name+'</option>').join('');
+   return '<label>'+label+'<select name="'+key+'"><option value="">Выберите значение</option>'+choices+'</select></label>';
+ }
+ const input=client&&key==='account'
+   ? '<select name="account">'+accountOptions()+'</select>'
+   : '<input name="'+key+'" type="'+type+'" placeholder="'+esc(placeholder)+'" value="'+esc(selectedValue)+'">';
+ return '<label>'+label+input+'</label>';
+}
+
+function setupOfficePickers(form, action) {
+ const pickers=[...form.querySelectorAll('[data-lookup]')];
+ const button=form.querySelector('button.primary');
+ const canSubmit=()=>pickers.every(picker=>{
+   const select=picker.querySelector('select');
+   return picker.hidden||(!select.disabled&&select.value);
+ });
+ const updateButton=()=>{button.disabled=!canSubmit()};
+ for(const picker of pickers){
+   const select=picker.querySelector('select'), search=picker.querySelector('input');
+   const hint=picker.querySelector('small');
+   const filterProduct=action==='open-account'&&select.name==='product';
+   let version=0,timer;
+   async function reload(){
+     const current=++version;
+     picker.hidden=filterProduct&&!['SAVINGS','DEPOSIT'].includes(form.elements.kind.value);
+     select.disabled=true;
+     if(picker.hidden){select.replaceChildren();updateButton();return}
+     const selected=select.value||select.dataset.default;
+     select.replaceChildren(new Option('Загрузка…',''));
+     hint.textContent='';
+     updateButton();
+     try{
+       const {rows}=await run('office-lookup',{
+         lookup:picker.dataset.lookup,search:search?.value,
+         kind:filterProduct?form.elements.kind.value:undefined,
+         currency:filterProduct?form.elements.currency.value:undefined
+       });
+       if(current!==version||!form.isConnected)return;
+       select.replaceChildren(new Option(rows.length?'Выберите из списка':'Совпадений нет',''));
+       for(const row of rows)select.add(new Option(row.OPTION_LABEL,row.OPTION_ID));
+       if(rows.some(row=>row.OPTION_ID===selected))select.value=selected;
+       select.disabled=!rows.length;
+       if(search&&rows.length===50)hint.textContent='Показаны первые 50 вариантов. Уточните поиск.';
+     }catch(error){
+       if(current!==version||!form.isConnected)return;
+       select.replaceChildren(new Option('Список недоступен',''));
+       hint.textContent=error.message;
+     }finally{
+       if(current===version&&form.isConnected)updateButton();
+     }
+   }
+   if(search){
+     search.oninput=()=>{version++;select.disabled=true;updateButton();clearTimeout(timer);timer=setTimeout(reload,250)};
+     search.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(timer);reload()}};
+   }
+   select.onchange=updateButton;
+   if(filterProduct)for(const name of ['kind','currency'])form.elements[name].addEventListener('change',reload);
+   reload();
+ }
+ return canSubmit;
+}
+
+const staffRoleLabels = { manager:'Менеджер', director:'Директор' };
+
+async function openStaffRoleForm() {
+ const box=$('#form');
+ box.innerHTML='<h2>Смена роли сотрудника</h2><p>Загружаем сотрудников…</p>';
+ dialog.showModal();
+ const heading=box.firstElementChild;
+ try {
+   const {rows}=await run('staff-roles');
+   if(!dialog.open || box.firstElementChild!==heading)return;
+   if(!rows.length){box.querySelector('p').textContent='Нет активных сотрудников с доступом к сайту.';return}
+   box.innerHTML='<h2>Смена роли сотрудника</h2><form><label>Сотрудник<select name="employee" required></select></label>'+
+     '<p data-current-role>Выберите сотрудника, чтобы увидеть его текущую роль.</p>'+
+     '<label>Новая роль<select name="newRole" required><option value="">Выберите роль</option>'+
+     '<option value="manager">Менеджер</option><option value="director">Директор</option></select></label>'+
+     '<p>После смены сотрудник войдёт с тем же логином и паролем в кабинет с новой ролью.</p>'+
+     '<button type="submit" class="primary">Назначить роль</button><output role="status"></output></form>';
+   const form=box.querySelector('form');
+   const employeeSelect=form.elements.employee, roleSelect=form.elements.newRole;
+   const currentRole=form.querySelector('[data-current-role]');
+   const button=form.querySelector("button[type=submit]");
+   const employeeName=row=>[row.LAST_NAME,row.FIRST_NAME,row.FATHER_NAME].filter(Boolean).join(' ');
+   employeeSelect.add(new Option('Выберите сотрудника',''));
+   for(const row of rows)employeeSelect.add(new Option(employeeName(row)+' · '+row.WEB_LOGIN,row.EMPLOYEE_ID));
+   function updateSelection() {
+     const row=rows.find(item=>String(item.EMPLOYEE_ID)===employeeSelect.value);
+     currentRole.textContent=row?'Текущая роль — '+staffRoleLabels[row.STAFF_ROLE]:'Выберите сотрудника, чтобы увидеть его текущую роль.';
+     roleSelect.disabled=!row;
+     button.disabled=!row||!roleSelect.value;
+   }
+   updateSelection();
+   employeeSelect.onchange=()=>{roleSelect.value='';form.querySelector('output').textContent='';updateSelection()};
+   roleSelect.onchange=()=>{form.querySelector('output').textContent='';updateSelection()};
+   form.onsubmit=async event=>{
+     event.preventDefault();
+     if(!employeeSelect.value||!roleSelect.value)return;
+     await submit(form,async (data,output)=>{
+       employeeSelect.disabled=true;
+       roleSelect.disabled=true;
+       try{
+         await run('set-role',data);
+         const employee=rows.find(item=>String(item.EMPLOYEE_ID)===data.employee);
+         employee.STAFF_ROLE=data.newRole;
+         roleSelect.value='';
+         output.textContent=employeeName(employee)+' — теперь '+staffRoleLabels[data.newRole].toLowerCase()+'.';
+       }finally{employeeSelect.disabled=false;roleSelect.disabled=false}
+     });
+     updateSelection();
+   };
+ }catch(error){
+   if(dialog.open && box.firstElementChild===heading)box.querySelector('p').textContent=error.message;
+ }
+}
+
 function openForm(k){
+ if(dialog.open)return;
+ if(k==='set-role'){void openStaffRoleForm();return}
  const a=actions[k];
- $('#form').innerHTML=`<h2>${a.title}</h2><form novalidate>${a.fields.map(f=>f.key==="payload"?`<label class="drop"><input type="file" accept=".json,application/json" aria-label="Выбрать файл JSON">${icon("upload")}<strong>Перетащите JSON сюда</strong><span>Выбрать файл</span><small>Один файл до 10 МБ</small></label><label>Содержимое JSON<textarea name="payload" rows="5" placeholder="Или вставьте JSON вручную" spellcheck="false"></textarea></label>`:`<label>${f.label}${client&&f.key==='account'?'<select name="account">'+accountOptions()+'</select>':`<input name="${f.key}" type="${f.type}" placeholder="${f.placeholder}" value="${a.defaultValues[f.key]??''}">`}</label>`).join('')}<button class="primary">${a.button}</button><output></output></form>`;
+ $('#form').innerHTML=`<h2>${a.title}</h2><form novalidate>${a.fields.map(f=>f.key==="payload"?`<label class="drop"><input type="file" accept=".json,application/json" aria-label="Выбрать файл JSON">${icon("upload")}<strong>Перетащите JSON сюда</strong><span>Выбрать файл</span><small>Один файл до 10 МБ</small></label><label>Содержимое JSON<textarea name="payload" rows="5" placeholder="Или вставьте JSON вручную" spellcheck="false"></textarea></label>`:renderOfficeField(k,f,a.defaultValues[f.key]??'')).join('')}<button class="primary">${a.button}</button><output></output></form>`;
+ if(k==='transfer'||k==='transfer-phone'){
+   $('#form form').insertAdjacentHTML('afterbegin','<p>Перевод доступен только между счетами в одной валюте.</p>');
+ }
  if($('#form .drop'))setupUpload($('#form form'));
  if(k==='import-json'){
    $('#form h2').textContent='Импорт и экспорт JSON';
@@ -187,8 +334,10 @@ function openForm(k){
    };
  }
  dialog.showModal();
+ const canSubmit=setupOfficePickers($('#form form'),k);
  $('#form form').onsubmit=e=>{
  e.preventDefault();
+ if(!canSubmit())return;
  submit(e.target,async(data,out)=>{
  const form=e.target, picker=form.querySelector('[type=file]');
    if(picker){picker.disabled=true;form.elements.payload.readOnly=true}
@@ -201,6 +350,7 @@ function openForm(k){
  }
  out.textContent='Готово'+(r.id?' · № '+r.id:'')+(r.iban?' · '+r.iban:'')+(r.count!=null?' · Загружено записей: '+r.count:'');
  e.target.querySelector('button').hidden=true;
+ if(r.clientCount!=null)out.textContent='Импорт завершён. Клиенты — '+r.clientCount.toLocaleString('ru-RU')+' · Счета — '+r.accountCount.toLocaleString('ru-RU')+' · Операции — '+r.count.toLocaleString('ru-RU');
  if(r.total!=null)out.textContent+=' · Всего строк в базе на момент импорта: '+r.total.toLocaleString('ru-RU');
  if(r.elapsed!=null)out.textContent+=' · '+(r.elapsed/1000).toFixed(2)+' с';
  if(client)await load();
@@ -212,7 +362,10 @@ function overviewChart(rows,unit){
  const span=days*86400000/n,start=Date.now()-span*n;
  const labels=Array.from({length:n},(_,i)=>new Date(start+span*(i+1)).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}));
  const points=series.map(()=>Array(n).fill(0));
+ const chartedOperations=new Set();
  for(const r of rows){
+ if(chartedOperations.has(r.OPERATION_ID))continue;
+ chartedOperations.add(r.OPERATION_ID);
  const ix=series.findIndex(([k])=>k===r.OPERATION_TYPE);
  const j=Math.floor((Date.parse(r.CREATED_AT)-start)/span);
  if(ix>=0&&j>=0&&j<n&&r.OPERATION_STATUS==='COMPLETED')points[ix][j]+=Number(r.AMOUNT);
@@ -495,11 +648,41 @@ function orderForm(action,id){
 let registrations=[];
 function registrationList(){
  return `<article class="queue"><div class="line"><h3>Подтверждение регистрации · ${registrations[0]?.TOTAL||0}</h3>
- <button data-request="reload">${icon('refresh-cw')} Обновить</button></div>
+ <div class="line">
+   <button data-request="registration-history">Последние обработанные</button>
+   <button data-request="reload">${icon('refresh-cw')} Обновить</button>
+ </div></div>
  ${registrations.map(r=>`<div class="ticket"><div><small>Анкета № ${r.USER_ID} · ${value('REGISTERED_AT',r.REGISTERED_AT)}</small>
  <strong>${esc([r.LAST_NAME,r.FIRST_NAME,r.FATHER_NAME].filter(Boolean).join(' '))}</strong></div>
  <button class="primary" data-request="registration" data-id="${r.USER_ID}">Проверить анкету</button></div>`).join('')||'<p>Новых анкет нет.</p>'}</article>`;
 }
+async function showRegistrationHistory() {
+ const box = $('#form');
+ box.innerHTML = '<section class="identity"><h2>Последние обработанные регистрации</h2><p>Загрузка…</p></section>';
+ dialog.showModal();
+ const history = box.firstElementChild;
+ const { rows } = await run('registration-history');
+ if (!dialog.open || box.firstElementChild !== history) return;
+
+ const heading = '<h2>Последние обработанные регистрации</h2>';
+ if (!rows.length) {
+   history.innerHTML = heading + '<p>Обработанных анкет пока нет.</p>';
+   return;
+ }
+
+ const entries = rows.map(record => `
+   <tr>
+     <td>${esc(record.USER_ID)}</td>
+     <td>${esc([record.LAST_NAME, record.FIRST_NAME, record.FATHER_NAME].filter(Boolean).join(' '))}</td>
+     <td>${record.DECISION === 'APPROVED' ? 'Подтверждена' : 'Отклонена'}</td>
+     <td>${esc(record.REVIEWED_AT)}</td>
+   </tr>`).join('');
+ history.innerHTML = heading + `<div class="scroll"><table>
+   <thead><tr><th>ID клиента</th><th>ФИО</th><th>Решение</th><th>Обработана</th></tr></thead>
+   <tbody>${entries}</tbody>
+ </table></div>`;
+}
+
 async function reviewRegistration(id){
  const box=$('#form');
  box.innerHTML='<h2>Загрузка анкеты…</h2>';
@@ -565,18 +748,23 @@ function noAccounts(){
  return `<article class="welcome"><h2>У вас пока нет счетов</h2><p>Выберите тип счёта и валюту. Заявку увидят администратор и сотрудники банка. После одобрения менеджером или директором счёт появится здесь.</p>${requestButton}</article>`;
 }
 async function requestForm(action,id){
+ if(action==='registration-history')return showRegistrationHistory();
  if(action==='registration')return reviewRegistration(id);
  if(action==='reload')return refresh();
  if(action.startsWith('info-'))return showApplicant(action.slice(5),id);
  if(action.startsWith('card-'))return orderForm(action,id);
  const r=requests.find(row=>row.REQUEST_ID==id);
  const box=$('#form'),isNew=action==='new',approve=action==='approve';
+ if(dialog.open)return;
  const title=isNew?'Открытие счёта':approve?'Открыть счёт':'Отклонить заявку';
  box.innerHTML='<h2>'+title+'</h2><p>Загрузка…</p>';
  dialog.showModal();
+ const loading = box.firstElementChild;
  let fields;
  if(isNew){
    const rows=(await run('account-options')).rows;
+   if(!dialog.open||box.firstElementChild!==loading)return;
+   if(!rows.length){box.innerHTML='<h2>Открытие счёта</h2><p>Сейчас нет доступных счетов или тарифов.</p>';return}
    rows.sort((a,b)=>(b.CHOICE==='CURRENT:BYN')-(a.CHOICE==='CURRENT:BYN'));
    fields=`<label>Тип счёта и валюта<select name="choice">${rows.map(o=>`<option value="${esc(o.CHOICE)}">${requestTitle(o)}${o.RATE!=null?' · '+o.RATE+'% годовых':''}${o.MIN_AMOUNT?' · от '+o.MIN_AMOUNT+' '+esc(o.CURRENCY_CODE):''}</option>`).join('')}</select></label><p>Заявку рассмотрит сотрудник банка. Статус можно проверить в разделе «Счета».</p>`;
  }else{
@@ -590,11 +778,67 @@ async function requestForm(action,id){
    submit(e.target,async(data,out)=>{
      const result=await run(isNew?'request-account':approve?'approve-request':'reject-request',{...data,request:id});
      e.target.querySelector('button').hidden=true;
-     out.textContent=isNew?'Заявка № '+result.id+' отправлена':approve?'Счёт открыт · '+result.iban:'Заявка отклонена';
+     out.textContent=isNew?'Заявка № '+result.id+' на рассмотрении':approve?'Счёт открыт · '+result.iban:'Заявка отклонена';
      refresh();
    });
  };
 }
+function totalBalances() {
+ const centsByCurrency = new Map();
+ for(const account of accounts) {
+   if(account.ACCOUNT_STATUS==='CLOSED')continue;
+   const currency=account.CURRENCY_CODE;
+   centsByCurrency.set(currency,(centsByCurrency.get(currency)??0)+Math.round(Number(account.BALANCE)*100));
+ }
+ return [...centsByCurrency].sort(([a],[b])=>a.localeCompare(b))
+   .map(([currency,cents])=>`<span>${money(cents/100)} ${esc(currency)}</span>`).join('');
+}
+
+function renderAccountCard(account) {
+ return `<article class="account-detail">
+   <header><div><h3>${value('ACCOUNT_TYPE',account.ACCOUNT_TYPE)} · ${esc(account.CURRENCY_CODE)}</h3>
+   <small>Счёт № ${esc(account.ACCOUNT_ID)} · ${esc(account.ACCOUNT_NUMBER)}</small></div>
+   <strong>${money(account.BALANCE)} ${esc(account.CURRENCY_CODE)}</strong></header>
+   ${records([account])}
+ </article>`;
+}
+
+async function loadClientOverview(tools) {
+ const data=await post('overview',{account:selected||undefined,days});
+ accounts=data.accounts;
+ selected=data.account??'';
+ if(!accounts.length){
+   await getRequests();
+   content.innerHTML=noAccounts()+(requests.length?requestList():'');
+   return;
+ }
+
+ const rows=data.rows;
+ const chartCurrencies=data.currency?[data.currency]:[...new Set(accounts.map(account=>account.CURRENCY_CODE))].sort();
+ const chartCurrency=chartCurrencies.includes('BYN')?'BYN':chartCurrencies[0];
+ content.innerHTML=`<article class="balance"><small>Общий остаток по счетам</small>
+   <h2 class="balance-totals">${totalBalances()||'—'}</h2>
+   <label class="history-filter">Счёт для истории
+   <select id="account"><option value="">Все счета</option>${accountOptions()}</select></label></article>
+ ${controls(tools.length?tools:['transfer','transfer-phone','payment'])}
+ <article><div class="line"><h3>Обороты</h3>
+ <div class="line"><select id="chart-currency" aria-label="Валюта графика">${chartCurrencies.map(currency=>`<option value="${esc(currency)}" ${currency===chartCurrency?'selected':''}>${esc(currency)}</option>`).join('')}</select>
+ <select id="days" aria-label="Период">${[7,30,90].map(dayCount=>`<option ${dayCount===days?'selected':''} value="${dayCount}">${dayCount} дней</option>`).join('')}</select></div>
+ </div><div id="graph"></div></article>
+ <article><h3>История операций</h3>${rows.map(row=>`<div class="movement">${icon(row.DIRECTION==='CREDIT'?'arrow-down-left':'arrow-up-right')}
+ <div>${esc(row.DESCRIPTION||status[row.OPERATION_TYPE])}
+ <small>${value('CREATED_AT',row.CREATED_AT)} · ${value('OPERATION_STATUS',row.OPERATION_STATUS)} · Счёт № ${esc(row.ACCOUNT_ID)}</small></div>
+ <b>${row.DIRECTION==='CREDIT'?'+':'−'}${money(row.AMOUNT)} ${esc(row.CURRENCY_CODE)}</b></div>`).join('')||empty}
+ ${rows.length===200?'<p>График и история учитывают первые 200 записей.</p>':''}</article>`;
+
+ $('#account').value=String(selected);
+ $('#account').onchange=event=>{selected=event.target.value;refresh()};
+ $('#days').onchange=event=>{days=Number(event.target.value);refresh()};
+ const drawCurrency=currency=>overviewChart(rows.filter(row=>row.CURRENCY_CODE===currency),currency);
+ $('#chart-currency').onchange=event=>drawCurrency(event.target.value);
+ drawCurrency(chartCurrency);
+}
+
 async function load(){
  if(client&&page==='cards')return cardsPage();
  if(!client){
@@ -604,26 +848,17 @@ async function load(){
 
  if(admin&&page==='overview'){await dashboard();return}
  const tools=pageActions[role][page]||[];
+
  if(client&&['overview','operations'].includes(page)){
- const data=await post('overview',{account:selected||undefined,days});
- accounts=data.accounts;selected=data.account;
- const a=accounts.find(x=>x.ACCOUNT_ID==selected);
- if(!a){await getRequests();content.innerHTML=noAccounts()+(requests.length?requestList():'');return}
- const rows=data.rows;
- content.innerHTML=`<article class="balance"><small>Остаток на счёте</small><h2>${a?money(a.BALANCE)+' '+esc(a.CURRENCY_CODE):'Счёт ещё не открыт'}</h2>${a?'<select aria-label="Счёт" id="account">'+accountOptions()+'</select>':'Обратитесь к менеджеру банка'}</article>
- ${controls(tools.length?tools:['transfer','transfer-phone','payment'])}
- <article><div class="line"><h3>Обороты · ${esc(data.currency)}</h3><select id="days" aria-label="Период">${[7,30,90].map(d=>`<option ${d===days?'selected':''} value="${d}">${d} дней</option>`).join('')}</select></div><div id="graph"></div></article>
- <article><h3>История операций</h3>${rows.map(r=>`<div class="movement">${icon(r.DIRECTION==='CREDIT'?'arrow-down-left':'arrow-up-right')}<div>${esc(r.DESCRIPTION||status[r.OPERATION_TYPE])}<small>${value('CREATED_AT',r.CREATED_AT)} · ${value('OPERATION_STATUS',r.OPERATION_STATUS)}</small></div><b>${r.DIRECTION==='CREDIT'?'+':'−'}${money(r.AMOUNT)} ${esc(r.CURRENCY_CODE)}</b></div>`).join('')||empty}${rows.length===200?'<p>График и история учитывают первые 200 записей.</p>':''}</article>`;
- if($('#account'))$('#account').onchange=e=>{selected=e.target.value;refresh()};
- $('#days').onchange=e=>{days=+e.target.value;refresh()};
- overviewChart(rows,data.currency);return;
+   await loadClientOverview(tools);
+   return;
  }
  if(client){
  const rows=(await run(page)).rows;
  if(page==='accounts'){
     accounts=rows;await getRequests();
     content.innerHTML=(rows.length?requestButton:noAccounts())+controls(rows.length?tools:['products'])+
-      (requests.length?requestList():'')+(rows.length?'<article>'+records(rows)+'</article>':'');
+      (requests.length?requestList():'')+rows.map(renderAccountCard).join('');
     return;
   }
  content.innerHTML=controls(tools)+`<article>${records(rows)}</article>`;return;
@@ -633,7 +868,7 @@ async function load(){
  }
  content.innerHTML=controls(tools);
  if(admin&&page==='exchange'){
-   content.innerHTML='<article><h2>Обмен данными JSON</h2><button class="primary" data-act="import-json">Импорт и экспорт</button></article>';
+   content.innerHTML='<article class="exchange-panel"><h2>Обмен данными JSON</h2><button class="primary" data-act="import-json">Импорт и экспорт</button></article>';
    return;
  }
  if(admin){

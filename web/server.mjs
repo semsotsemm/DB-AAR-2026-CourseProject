@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import express from 'express';
 import { openDatabaseConnection, withDatabaseConnection, executeProcedure } from './db/oracle.mjs';
-import { bankActions, loginProcedures, registerClient, readCardDesign, importDemo } from './db/procedures.mjs';
+import { bankActions, loginProcedures, registerClient, readCardDesign, importDemo, importDemoData, checkStaffSession } from './db/procedures.mjs';
 import { getSession, sessionKey, sessionLimitReached, startSession, endSession, enqueueSessionOperation } from './sessions.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -90,7 +90,10 @@ app.post('/api/register', async (request, response) => {
 
 const oracleSessionRoles = { client: 'CLIENT', admin: 'ADMIN', manager: 'EMPLOYEE', director: 'EMPLOYEE' };
 
-function executeForSession(session, procedure, values = {}) {
+async function executeForSession(session, procedure, values = {}) {
+  if (oracleSessionRoles[session.role] === 'EMPLOYEE') {
+    await executeProcedure(session.connection, checkStaffSession, { actor: session.id });
+  }
   return executeProcedure(session.connection, procedure, {
     ...values,
     actor: session.id,
@@ -109,9 +112,13 @@ app.post('/api/overview', async (request, response) => {
 
     if (session.role === 'client') {
       const { rows: accounts } = await executeAction('accounts');
-      const account = request.body?.account ?? accounts[0]?.ACCOUNT_ID;
-      const selectedAccount = accounts.find(row => String(row.ACCOUNT_ID) === String(account));
-      const rows = account ? (await executeAction('statement', { account, days })).rows : [];
+      const requestedAccount = request.body?.account;
+      const selectedAccount = accounts.find(row => String(row.ACCOUNT_ID) === String(requestedAccount));
+      if (requestedAccount && !selectedAccount) {
+        throw httpError(400, 'Счёт не найден в этом кабинете.');
+      }
+      const account = selectedAccount?.ACCOUNT_ID ?? null;
+      const rows = accounts.length ? (await executeAction('activity', { account, days })).rows : [];
       const { rows: [profile] } = await executeAction('profile');
       return { accounts, rows, profile, account, currency: selectedAccount?.CURRENCY_CODE };
     }
@@ -159,6 +166,7 @@ function prepareJsonImport(payload) {
     throw httpError(400, 'Выберите корректный JSON-файл.');
   }
 
+  if (file?.format === 'demo-bank-v2') return { procedure: importDemoData, payload };
   if (file?.format === 'demo-100k') return { procedure: importDemo, payload };
   if (Array.isArray(file)) return { procedure: bankActions['import-json'].procedure, payload };
 
@@ -223,6 +231,7 @@ app.use((error, request, response, nextMiddleware) => {
   const message = String(error.message || '');
   const oracleMessage = message.match(/ORA-20\d{3}: [^\r\n]+/)?.[0];
   if (error.publicStatus) return response.status(error.publicStatus).json({ error: message });
+  if (oracleMessage?.startsWith('ORA-20424:')) return response.status(403).json({ error: oracleMessage.slice(11) });
   if (oracleMessage) return response.status(400).json({ error: oracleMessage.slice(11) });
   if(error.code?.startsWith('ORA-018'))return response.status(400).json({error:'Проверьте даты. Укажите существующие день, месяц и четырёхзначный год.'});
   const mapped = {
