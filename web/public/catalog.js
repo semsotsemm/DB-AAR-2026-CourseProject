@@ -164,9 +164,7 @@ export const actions = {
   'create-staff': createActionConfig('Добавить сотрудника', 'user-plus', [], 'Добавить сотрудника'),
   'set-role': createActionConfig('Смена роли сотрудника', 'shield', [], 'Назначить роль'),
   'export-json': createActionConfig('Экспорт операций', 'download', [daysField], 'Скачать JSON', { days: 30 }),
-  'import-json': createActionConfig('Импорт операций', 'upload', [jsonPayloadField], 'Импортировать'),
-  'import-currencies': createActionConfig('Импорт валют', 'upload', [jsonPayloadField], 'Импортировать'),
-  'import-card-types': createActionConfig('Импорт типов карт', 'upload', [jsonPayloadField], 'Импортировать')
+  'import-json': createActionConfig('Импорт данных', 'upload', [jsonPayloadField], 'Импортировать')
 };
 
 const navItem = (id, label, icon) => ({ id, label, icon });

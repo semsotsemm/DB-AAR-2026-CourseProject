@@ -19,7 +19,6 @@ SET SERVEROUTPUT ON SIZE UNLIMITED
 @@WebStaffRoles.sql
 @@WebClientActivity.sql
 @@WebCashAndImport.sql
-@@WebDemoData.sql
 @@12_CreateJobs.sql
 
 DECLARE

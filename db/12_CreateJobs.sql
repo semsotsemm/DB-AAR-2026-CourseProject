@@ -1,12 +1,3 @@
--- =============================================================================
--- 12_CreateJobs.sql
--- Фоновые задания DBMS_SCHEDULER для обслуживания банка (ЛР 14):
---   1. JOB_EXPIRE_OLD_CARDS   - перевод просроченных карт в статус EXPIRED
---   2. JOB_UNFREEZE_LOCKS     - снятие истёкших временных заморозок входа и PIN
---   3. JOB_REFRESH_DAILY_MV   - обновление материализованного представления статистики
---   4. JOB_ACCRUE_INTEREST    - начисление процентов и завершение срочных вкладов
--- =============================================================================
-
 CREATE or REPLACE Package pkg_bank_jobs
     authid definer
 as
@@ -26,6 +17,7 @@ end pkg_bank_jobs;
 
 CREATE or REPLACE Package Body pkg_bank_jobs
 as
+    -- перевод просроченных карт в статус просрочена --
     procedure expire_old_cards is
         v_cnt number;
     begin
@@ -47,6 +39,8 @@ as
         commit;
     end expire_old_cards;
 
+
+    -- снятие истекших временных заморозок входа и пин --
     procedure unfreeze_expired_locks is
         v_users_cnt number;
         v_cards_cnt number;
@@ -81,6 +75,8 @@ as
         commit;
     end unfreeze_expired_locks;
 
+
+    -- обновление материализованного представления статистики --
     procedure refresh_daily_stats_mv is
     begin
         pkg_bank_session.require_admin;
@@ -103,6 +99,8 @@ as
             end if;
     end drop_job_silent;
 
+
+    -- начисление процентов и завершение срочных вкладов --
     procedure setup_jobs is
     begin
         pkg_bank_session.require_admin;

@@ -402,117 +402,125 @@ CREATE or REPLACE Package Body pkg_bank_session
             end require_role;
 
         
-        procedure set_identity(p_kind in varchar2, p_id in number) is
+        procedure set_identity(p_kind in varchar2, p_id in number)
+            is
             begin
                 g_kind := p_kind;
                 g_id := p_id;
             end set_identity;
 
 
-        procedure clear_identity is
+        procedure clear_identity
+            is
             begin
                 g_kind := null;
                 g_id := null;
             end clear_identity;
 
 
-        procedure require_identity(p_kind in varchar2, p_id in number) is
-            v_count number;
-        begin
-            if p_id is null then
-                RAISE_APPLICATION_ERROR(-20121, 'Не указан идентификатор учётной записи.');
-            end if;
-    
-            if is_owner or (p_kind = 'CLIENT' and g_import) then
-                return;
-            end if;
-    
-            require_role(p_kind);
-            if g_kind is null or g_kind <> p_kind or g_id is null or g_id <> p_id then
-                RAISE_APPLICATION_ERROR(-20121, 'Действие доступно только для учётной записи текущего сеанса.');
-            end if;
-    
-            if p_kind = 'CLIENT' then
-                select count(*) into v_count
-                from BankUsers
-                where user_id = p_id and user_status = 'ACTIVE'
-                  and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
-    
-                if v_count = 0 then
-                    RAISE_APPLICATION_ERROR(-20101, 'Учётная запись клиента не активна.');
+        -- Переданный id = нашему, записанному id --
+        procedure require_identity(p_kind in varchar2, p_id in number)
+            is
+                v_count number;
+            begin
+                if p_id is null then
+                    RAISE_APPLICATION_ERROR(-20121, 'Не указан идентификатор учётной записи.');
                 end if;
-            end if;
-        end require_identity;
-    
-        procedure require_admin is
-            v_count number;
-        begin
-            if is_owner then
-                return;
-            end if;
-    
-            require_identity('ADMIN', g_id);
-            select count(*) into v_count
-            from Administrators
-            where admin_id = g_id and admin_status = 'ACTIVE'
-              and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
-    
-            if v_count = 0 then
-                RAISE_APPLICATION_ERROR(-20401, 'Учётная запись администратора не активна.');
-            end if;
-        end require_admin;
-    
-        procedure set_import_mode(p_enabled in boolean) is
-        begin
-            g_import := p_enabled;
-        end set_import_mode;
-    
-        function in_import return boolean is
-        begin
-            return g_import;
-        end in_import;
-    end pkg_bank_session;
-    /
+
+                if is_owner or (p_kind = 'CLIENT' and g_import) then
+                    return;
+                end if;
+
+                require_role(p_kind);
+                if g_kind is null or g_kind <> p_kind or g_id is null or g_id <> p_id then
+                    RAISE_APPLICATION_ERROR(-20121, 'Действие доступно только для учётной записи текущего сеанса.');
+                end if;
+
+                if p_kind = 'CLIENT' then
+                    SELECT count(*)
+                        into v_count
+                        FROM BankUsers
+                        WHERE user_id = p_id and user_status = 'ACTIVE' and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
+
+                    if v_count = 0 then
+                        RAISE_APPLICATION_ERROR(-20101, 'Учётная запись клиента не активна.');
+                    end if;
+                end if;
+            end require_identity;
+
+
+        procedure require_admin
+            is
+                v_count number;
+            begin
+                if is_owner then
+                    return;
+                end if;
+
+                require_identity('ADMIN', g_id);
+                SELECT count(*)
+                    into v_count
+                    FROM Administrators
+                    WHERE admin_id = g_id and admin_status = 'ACTIVE' and (login_locked_until is null or login_locked_until <= SYSTIMESTAMP);
+
+                if v_count = 0 then
+                    RAISE_APPLICATION_ERROR(-20401, 'Учётная запись администратора не активна.');
+                end if;
+            end require_admin;
+
+            procedure set_import_mode(p_enabled in boolean)
+                is
+                begin
+                    g_import := p_enabled;
+                end set_import_mode;
+
+            function in_import return boolean
+                is
+                begin
+                    return g_import;
+                end in_import;
+        end pkg_bank_session;
+        /
 
 
 CREATE or REPLACE Package pkg_bank_auth authid definer
     as
         procedure register_client(
-            p_first_name      in varchar2,
-            p_last_name       in varchar2,
-            p_father_name     in varchar2 default null,
-            p_date_of_birth   in date,
-            p_gender          in char,
-            p_email           in varchar2,
-            p_phone           in varchar2,
-            p_password        in varchar2,
+            p_first_name in varchar2,
+            p_last_name in varchar2,
+            p_father_name in varchar2 default null,
+            p_date_of_birth in date,
+            p_gender in char,
+            p_email in varchar2,
+            p_phone in varchar2,
+            p_password in varchar2,
             p_issuing_country in char,
             p_passport_number in varchar2,
             p_personal_number in varchar2,
-            p_issue_date      in date,
-            p_expiry_date     in date,
-            p_ip              in varchar2 default null,
-            p_user_id         out number
+            p_issue_date in date,
+            p_expiry_date in date,
+            p_ip in varchar2 default null,
+            p_user_id out number
         );
     
         procedure login_client(
-            p_email    in varchar2,
+            p_email in varchar2,
             p_password in varchar2,
-            p_ip       in varchar2 default null,
-            p_user_id  out number
+            p_ip in varchar2 default null,
+            p_user_id out number
         );
     
         procedure login_employee(
-            p_email       in varchar2,
-            p_password    in varchar2,
-            p_ip          in varchar2 default null,
+            p_email in varchar2,
+            p_password in varchar2,
+            p_ip in varchar2 default null,
             p_employee_id out number
         );
     
         procedure login_admin(
-            p_login    in varchar2,
+            p_login in varchar2,
             p_password in varchar2,
-            p_ip       in varchar2 default null,
+            p_ip in varchar2 default null,
             p_admin_id out number
         );
     
@@ -520,9 +528,9 @@ CREATE or REPLACE Package pkg_bank_auth authid definer
     
         procedure verify_card_pin(
             p_card_id in number,
-            p_pin     in char,
+            p_pin in char,
             p_user_id in number,
-            p_ip      in varchar2 default null
+            p_ip in varchar2 default null
         );
     end pkg_bank_auth;
     /
@@ -530,112 +538,106 @@ CREATE or REPLACE Package pkg_bank_auth authid definer
 
 CREATE or REPLACE Package Body pkg_bank_auth
     as
-        procedure record_failed_client_login(
-            p_user_id  in number,
-            p_attempts in number,
-            p_ip       in varchar2
-        ) is
-            pragma autonomous_transaction;
-            v_next   number := least(p_attempts + 1, 7);
-            v_status varchar2(20);
-            v_until  timestamp(6);
-        begin
-            if v_next >= 7 then
-                v_status := 'BLOCKED';
-                v_until  := null;
-            elsif v_next >= 5 then
-                v_status := 'FROZEN';
-                v_until  := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
-            elsif v_next >= 3 then
-                v_status := 'FROZEN';
-                v_until  := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
-            else
-                v_status := 'ACTIVE';
-                v_until  := null;
-            end if;
-    
-            update BankUsers
-            set failed_login_attempts = v_next,
-                user_status           = v_status,
-                login_locked_until    = v_until
-            where user_id = p_user_id;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => case when v_next >= 7 then 'BLOCK' when v_next in (3, 5) then 'FREEZE' else 'LOGIN_FAILED' end,
-                p_user_id     => p_user_id,
-                p_entity_name => 'BankUsers',
-                p_entity_id   => p_user_id,
-                p_ip_address  => p_ip,
-                p_details     => 'Неудачная попытка входа (' || v_next || ' из 7)'
-            );
-            commit;
-        end record_failed_client_login;
-    
-        procedure record_failed_emp_login(
-            p_employee_id in number,
-            p_attempts    in number,
-            p_ip          in varchar2
-        ) is
-            pragma autonomous_transaction;
-            v_next  number := least(p_attempts + 1, 7);
-            v_until timestamp(6);
-        begin
-            if v_next >= 5 then
-                v_until := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
-            elsif v_next >= 3 then
-                v_until := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
-            end if;
-    
-            update Employees
-            set failed_login_attempts = v_next,
-                login_locked_until    = case when v_next >= 7 then SYSTIMESTAMP + NUMTODSINTERVAL(3650, 'DAY') else nvl(v_until, login_locked_until) end,
-                employee_status       = case when v_next >= 7 then 'DISMISSED' else employee_status end
-            where employee_id = p_employee_id;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => case when v_next >= 7 then 'BLOCK' else 'LOGIN_FAILED' end,
-                p_employee_id => p_employee_id,
-                p_entity_name => 'Employees',
-                p_entity_id   => p_employee_id,
-                p_ip_address  => p_ip,
-                p_details     => 'Неудачный вход сотрудника (' || v_next || ' из 7)'
-            );
-            commit;
-        end record_failed_emp_login;
-    
-        procedure record_failed_admin_login(
-            p_admin_id in number,
-            p_attempts in number,
-            p_ip       in varchar2
-        ) is
-            pragma autonomous_transaction;
-            v_next   number := least(p_attempts + 1, 7);
-            v_status varchar2(20) := case when v_next >= 7 then 'BLOCKED' else 'ACTIVE' end;
-            v_until  timestamp(6);
-        begin
-            if v_next >= 5 and v_next < 7 then
-                v_until := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
-            elsif v_next >= 3 and v_next < 5 then
-                v_until := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
-            end if;
-    
-            update Administrators
-            set failed_login_attempts = v_next,
-                admin_status          = v_status,
-                login_locked_until    = v_until
-            where admin_id = p_admin_id;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => case when v_next >= 7 then 'BLOCK' else 'LOGIN_FAILED' end,
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Administrators',
-                p_entity_id   => p_admin_id,
-                p_ip_address  => p_ip,
-                p_details     => 'Неудачный вход администратора (' || v_next || ' из 7)'
-            );
-            commit;
-        end record_failed_admin_login;
-    
+        procedure record_failed_client_login(p_user_id in number, p_attempts in number, p_ip in varchar2)
+            is
+                pragma autonomous_transaction;
+                v_next   number := least(p_attempts + 1, 7);
+                v_status varchar2(20);
+                v_until  timestamp(6);
+            begin
+                if v_next >= 7 then
+                    v_status := 'BLOCKED';
+                    v_until  := null;
+                elsif v_next >= 5 then
+                    v_status := 'FROZEN';
+                    v_until  := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
+                elsif v_next >= 3 then
+                    v_status := 'FROZEN';
+                    v_until  := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
+                else
+                    v_status := 'ACTIVE';
+                    v_until  := null;
+                end if;
+
+                UPDATE BankUsers
+                    SET failed_login_attempts = v_next,
+                        user_status = v_status,
+                        login_locked_until = v_until
+                    WHERE user_id = p_user_id;
+
+                pkg_bank_audit.log_event(
+                    p_action_type => case when v_next >= 7 then 'BLOCK' when v_next in (3, 5) then 'FREEZE' else 'LOGIN_FAILED' end,
+                    p_user_id => p_user_id,
+                    p_entity_name => 'BankUsers',
+                    p_entity_id  => p_user_id,
+                    p_ip_address => p_ip,
+                    p_details => 'Неудачная попытка входа (' || v_next || ' из 7)'
+                );
+                commit;
+            end record_failed_client_login;
+
+
+        procedure record_failed_emp_login(p_employee_id in number, p_attempts in number, p_ip in varchar2)
+            is
+                pragma autonomous_transaction;
+                v_next number := least(p_attempts + 1, 7);
+                v_until timestamp(6);
+            begin
+                if v_next >= 5 then
+                    v_until := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
+                elsif v_next >= 3 then
+                    v_until := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
+                end if;
+
+                update Employees
+                    set failed_login_attempts = v_next,
+                        login_locked_until = case when v_next >= 7 then SYSTIMESTAMP + NUMTODSINTERVAL(3650, 'DAY') else nvl(v_until, login_locked_until) end,
+                        employee_status = case when v_next >= 7 then 'DISMISSED' else employee_status end
+                    where employee_id = p_employee_id;
+
+                pkg_bank_audit.log_event(
+                    p_action_type => case when v_next >= 7 then 'BLOCK' else 'LOGIN_FAILED' end,
+                    p_employee_id => p_employee_id,
+                    p_entity_name => 'Employees',
+                    p_entity_id => p_employee_id,
+                    p_ip_address => p_ip,
+                    p_details => 'Неудачный вход сотрудника (' || v_next || ' из 7)'
+                );
+                commit;
+            end record_failed_emp_login;
+
+
+        procedure record_failed_admin_login(p_admin_id in number, p_attempts in number, p_ip in varchar2)
+            is
+                pragma autonomous_transaction;
+                v_next   number := least(p_attempts + 1, 7);
+                v_status varchar2(20) := case when v_next >= 7 then 'BLOCKED' else 'ACTIVE' end;
+                v_until  timestamp(6);
+            begin
+                if v_next >= 5 and v_next < 7 then
+                    v_until := SYSTIMESTAMP + numtodsinterval(30, 'MINUTE');
+                elsif v_next >= 3 and v_next < 5 then
+                    v_until := SYSTIMESTAMP + numtodsinterval(5, 'MINUTE');
+                end if;
+
+                update Administrators
+                    set failed_login_attempts = v_next,
+                        admin_status = v_status,
+                        login_locked_until = v_until
+                    where admin_id = p_admin_id;
+
+                pkg_bank_audit.log_event(
+                    p_action_type => case when v_next >= 7 then 'BLOCK' else 'LOGIN_FAILED' end,
+                    p_admin_id => p_admin_id,
+                    p_entity_name => 'Administrators',
+                    p_entity_id => p_admin_id,
+                    p_ip_address => p_ip,
+                    p_details => 'Неудачный вход администратора (' || v_next || ' из 7)'
+                );
+                commit;
+            end record_failed_admin_login;
+
+
         procedure record_failed_pin(
             p_card_id  in number,
             p_user_id  in number,
@@ -3097,23 +3099,14 @@ CREATE or REPLACE Package pkg_bank_json_api authid definer
             p_filename in varchar2,
             p_json     out clob
         );
-    
-        procedure import_currencies_json(
-            p_admin_id       in number,
-            p_json           in clob,
-            p_imported_count out number
-        );
-    
-        procedure import_card_types_json(
-            p_admin_id       in number,
-            p_json           in clob,
-            p_imported_count out number
-        );
-    
-        procedure import_operations_json(
-            p_admin_id        in number,
-            p_json            in clob,
-            p_processed_count out number
+
+        procedure import_demo_data(
+            p_admin_id in number,
+            p_json     in clob,
+            p_clients  out number,
+            p_accounts out number,
+            p_count    out number,
+            p_total    out number
         );
     end pkg_bank_json_api;
     /
@@ -3121,443 +3114,771 @@ CREATE or REPLACE Package pkg_bank_json_api authid definer
 
 CREATE or REPLACE Package Body pkg_bank_json_api
     as
-        procedure require_active_admin(p_admin_id in number) is
-            v_status varchar2(20);
-        begin
-            pkg_bank_session.require_identity('ADMIN', p_admin_id);
-            pkg_bank_session.require_admin;
-            select admin_status into v_status
-            from Administrators
-            where admin_id = p_admin_id;
-    
-            if v_status <> 'ACTIVE' then
-                RAISE_APPLICATION_ERROR(-20401, 'Учётная запись администратора заблокирована.');
-            end if;
-        exception
-            when no_data_found then
-                RAISE_APPLICATION_ERROR(-20401, 'Администратор не найден.');
-        end require_active_admin;
-    
-        procedure validate_json_text(p_json in clob) is
-            v_valid number;
-        begin
-            if p_json is null then
-                RAISE_APPLICATION_ERROR(-20501, 'Пустой JSON-документ.');
-            end if;
-            select case when p_json is json then 1 else 0 end into v_valid from dual;
-            if v_valid = 0 then
-                RAISE_APPLICATION_ERROR(-20501, 'Некорректный синтаксис JSON.');
-            end if;
-        end validate_json_text;
-    
-        function read_import_array(p_json clob) return JSON_ARRAY_T is
-            v_items JSON_ARRAY_T;
-        begin
-            validate_json_text(p_json);
+        procedure require_active_admin(p_admin_id in number)
+            is
+                v_status varchar2(20);
             begin
-                v_items := JSON_ARRAY_T.parse(p_json);
+                pkg_bank_session.require_identity('ADMIN', p_admin_id);
+                pkg_bank_session.require_admin;
+
+                SELECT admin_status
+                    into v_status
+                    FROM Administrators
+                    WHERE admin_id = p_admin_id;
+
+                if v_status <> 'ACTIVE' then
+                    RAISE_APPLICATION_ERROR(-20401, 'Учётная запись администратора заблокирована.');
+                end if;
+            exception
+                when no_data_found then
+                    RAISE_APPLICATION_ERROR(-20401, 'Администратор не найден.');
+            end require_active_admin;
+
+
+        procedure validate_json_text(p_json in clob)
+            is
+                v_valid number;
+            begin
+                if p_json is null then
+                    RAISE_APPLICATION_ERROR(-20501, 'Пустой JSON-документ.');
+                end if;
+                SELECT
+                    CASE WHEN p_json is json then 1 else 0 end
+                    into v_valid
+                    from dual;
+
+                if v_valid = 0 then
+                    RAISE_APPLICATION_ERROR(-20501, 'Некорректный синтаксис JSON.');
+                end if;
+            end validate_json_text;
+
+
+        procedure validate_filename(p_filename in varchar2)
+            is
+            begin
+                if p_filename is null
+                   or instr(p_filename, '..') > 0
+                   or not regexp_like(p_filename, '^[A-Za-z0-9_.-]+\.json$')
+                then
+                    RAISE_APPLICATION_ERROR(-20502, 'Недопустимое имя файла JSON.');
+                end if;
+            end validate_filename;
+
+
+        procedure export_clients_json(p_admin_id in number, p_json out clob)
+            is
+            begin
+                require_active_admin(p_admin_id);
+
+                SELECT nvl(
+                    JSON_ARRAYAGG(
+                        JSON_OBJECT(
+                            'userId' value user_id,
+                            'fullNameMasked' value full_name_masked,
+                            'emailMasked' value email_masked,
+                            'phoneMasked' value phone_masked,
+                            'kycVerified' value kyc_verified,
+                            'status' value user_status,
+                            'registeredAt' value to_char(registered_at, 'YYYY-MM-DD"T"HH24:MI:SS')
+                        )
+                        order by user_id
+                        returning clob
+                    ),
+                    to_clob('[]')
+                )
+                    into p_json
+                    FROM v_clients_masked;
+
+                pkg_bank_audit.log_event(
+                    p_action_type => 'INSERT',
+                    p_admin_id => p_admin_id,
+                    p_entity_name => 'BankUsers',
+                    p_entity_id => p_admin_id,
+                    p_details => 'Экспорт маскированного списка клиентов в JSON'
+                );
+                commit;
+            end export_clients_json;
+
+
+        procedure export_operations_json(p_admin_id  in number, p_from_date in timestamp, p_to_date in timestamp, p_json out clob)
+            is
+            begin
+                require_active_admin(p_admin_id);
+
+                SELECT nvl(
+                    JSON_ARRAYAGG(
+                        JSON_OBJECT(
+                            'operationId' value op.operation_id,
+                            'operationType' value op.operation_type,
+                            'operationStatus' value op.operation_status,
+                            'fromAccountNumber' value ba_from.account_number,
+                            'toAccountNumber' value ba_to.account_number,
+                            'currency' value coalesce(ba_from.currency_code, ba_to.currency_code),
+                            'amount' value op.amount,
+                            'description' value op.description,
+                            'createdAt' value to_char(op.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3')
+                        )
+                        order by op.created_at desc, op.operation_id desc
+                        returning clob
+                    ),
+                    to_clob('[]')
+                )
+                    into p_json
+                    FROM Operations op
+                        left join BankAccounts ba_from on ba_from.account_id = op.from_account_id
+                        left join BankAccounts ba_to on ba_to.account_id = op.to_account_id
+                    WHERE op.created_at >= p_from_date and op.created_at < p_to_date;
+
+                pkg_bank_audit.log_event(
+                    p_action_type => 'INSERT',
+                    p_admin_id    => p_admin_id,
+                    p_entity_name => 'Operations',
+                    p_entity_id   => p_admin_id,
+                    p_details     => 'Экспорт операций в JSON'
+                );
+                commit;
+            end export_operations_json;
+
+
+        procedure export_json_to_file(p_admin_id in number, p_filename in varchar2, p_json in clob)
+            is
+                v_file UTL_FILE.FILE_TYPE;
+                v_len pls_integer;
+                v_pos pls_integer := 1;
+                v_chunk varchar2(8000 char);
+                v_raw raw(32767);
+            begin
+                require_active_admin(p_admin_id);
+                validate_filename(p_filename);
+                validate_json_text(p_json);
+
+                v_file := UTL_FILE.FOPEN('BANK_JSON_DIR', p_filename, 'wb', 32767);
+                v_len := DBMS_LOB.GETLENGTH(p_json);
+
+                while v_pos <= v_len
+                    loop
+                        v_chunk := DBMS_LOB.SUBSTR(p_json, 8000, v_pos);
+                        v_raw := UTL_I18N.STRING_TO_RAW(v_chunk, 'AL32UTF8');
+                        UTL_FILE.PUT_RAW(v_file, v_raw, true);
+                        v_pos := v_pos + length(v_chunk);
+                    end loop;
+
+                UTL_FILE.FCLOSE(v_file);
+
+                pkg_bank_audit.log_event(
+                    p_action_type => 'INSERT',
+                    p_admin_id => p_admin_id,
+                    p_entity_name => 'Administrators',
+                    p_entity_id => p_admin_id,
+                    p_details => 'Экспорт JSON в файл: ' || p_filename
+                );
+                commit;
             exception
                 when others then
-                    RAISE_APPLICATION_ERROR(-20501, 'Ожидается JSON-массив объектов.');
-            end;
-            if v_items.get_size = 0 then
-                RAISE_APPLICATION_ERROR(-20501, 'JSON-массив не должен быть пустым.');
-            end if;
-            return v_items;
-        end read_import_array;
-    
-        function read_import_object(p_items JSON_ARRAY_T, p_row pls_integer) return JSON_OBJECT_T is
-            v_item JSON_ELEMENT_T := p_items.get(p_row);
-        begin
-            if v_item is null or not v_item.is_object then
-                RAISE_APPLICATION_ERROR(-20501, 'Каждая запись в массиве должна быть JSON-объектом.');
-            end if;
-            return treat(v_item as JSON_OBJECT_T);
-        end read_import_object;
-    
-        procedure validate_filename(p_filename in varchar2) is
-        begin
-            if p_filename is null
-               or instr(p_filename, '..') > 0
-               or not regexp_like(p_filename, '^[A-Za-z0-9_.-]+\.json$')
-            then
-                RAISE_APPLICATION_ERROR(-20502, 'Недопустимое имя файла JSON.');
-            end if;
-        end validate_filename;
-    
-        procedure export_clients_json(
-            p_admin_id in number,
-            p_json     out clob
-        ) is
-        begin
-            require_active_admin(p_admin_id);
-    
-            select nvl(
-                JSON_ARRAYAGG(
-                    JSON_OBJECT(
-                        'userId'         value user_id,
-                        'fullNameMasked' value full_name_masked,
-                        'emailMasked'    value email_masked,
-                        'phoneMasked'    value phone_masked,
-                        'kycVerified'    value kyc_verified,
-                        'status'         value user_status,
-                        'registeredAt'   value to_char(registered_at, 'YYYY-MM-DD"T"HH24:MI:SS')
-                    )
-                    order by user_id
-                    returning clob
-                ),
-                to_clob('[]')
-            )
-            into p_json
-            from v_clients_masked;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'BankUsers',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Экспорт маскированного списка клиентов в JSON'
-            );
-            commit;
-        end export_clients_json;
-    
-        procedure export_operations_json(
-            p_admin_id  in number,
-            p_from_date in timestamp,
-            p_to_date   in timestamp,
-            p_json      out clob
-        ) is
-        begin
-            require_active_admin(p_admin_id);
-    
-            select nvl(
-                JSON_ARRAYAGG(
-                    JSON_OBJECT(
-                        'operationId'       value op.operation_id,
-                        'operationType'     value op.operation_type,
-                        'operationStatus'   value op.operation_status,
-                        'fromAccountNumber' value ba_from.account_number,
-                        'toAccountNumber'   value ba_to.account_number,
-                        'currency'          value coalesce(ba_from.currency_code, ba_to.currency_code),
-                        'amount'            value op.amount,
-                        'description'       value op.description,
-                        'createdAt'         value to_char(op.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.FF3')
-                    )
-                    order by op.created_at desc, op.operation_id desc
-                    returning clob
-                ),
-                to_clob('[]')
-            )
-            into p_json
-            from Operations op
-                left join BankAccounts ba_from on ba_from.account_id = op.from_account_id
-                left join BankAccounts ba_to   on ba_to.account_id   = op.to_account_id
-            where op.created_at >= p_from_date
-              and op.created_at < p_to_date;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Operations',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Экспорт операций в JSON'
-            );
-            commit;
-        end export_operations_json;
-    
-        procedure export_json_to_file(
-            p_admin_id in number,
-            p_filename in varchar2,
-            p_json     in clob
-        ) is
-            v_file   UTL_FILE.FILE_TYPE;
-            v_len    pls_integer;
-            v_pos    pls_integer := 1;
-            v_chunk  varchar2(8000 char);
-            v_raw    raw(32767);
-        begin
-            require_active_admin(p_admin_id);
-            validate_filename(p_filename);
-            validate_json_text(p_json);
-    
-            v_file := UTL_FILE.FOPEN('BANK_JSON_DIR', p_filename, 'wb', 32767);
-            v_len  := DBMS_LOB.GETLENGTH(p_json);
-    
-            while v_pos <= v_len loop
-                v_chunk := DBMS_LOB.SUBSTR(p_json, 8000, v_pos);
-                v_raw   := UTL_I18N.STRING_TO_RAW(v_chunk, 'AL32UTF8');
-                UTL_FILE.PUT_RAW(v_file, v_raw, true);
-                v_pos := v_pos + length(v_chunk);
-            end loop;
-    
-            UTL_FILE.FCLOSE(v_file);
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Administrators',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Экспорт JSON в файл: ' || p_filename
-            );
-            commit;
-        exception
-            when others then
-                if UTL_FILE.IS_OPEN(v_file) then
-                    UTL_FILE.FCLOSE(v_file);
-                end if;
-                raise;
-        end export_json_to_file;
-    
-        procedure import_json_from_file(
-            p_admin_id in number,
-            p_filename in varchar2,
-            p_json     out clob
-        ) is
-            v_bfile       bfile;
-            v_dest_offset integer := 1;
-            v_src_offset  integer := 1;
-            v_lang_ctx    integer := DBMS_LOB.DEFAULT_LANG_CTX;
-            v_warning     integer;
-        begin
-            require_active_admin(p_admin_id);
-            validate_filename(p_filename);
-    
-            v_bfile := BFILENAME('BANK_JSON_DIR', p_filename);
-            DBMS_LOB.CREATETEMPORARY(p_json, true);
-            DBMS_LOB.OPEN(v_bfile, DBMS_LOB.LOB_READONLY);
-            DBMS_LOB.LOADCLOBFROMFILE(
-                dest_lob     => p_json,
-                src_bfile    => v_bfile,
-                amount       => DBMS_LOB.LOBMAXSIZE,
-                dest_offset  => v_dest_offset,
-                src_offset   => v_src_offset,
-                bfile_csid   => NLS_CHARSET_ID('AL32UTF8'),
-                lang_context => v_lang_ctx,
-                warning      => v_warning
-            );
-            DBMS_LOB.CLOSE(v_bfile);
-    
-            validate_json_text(p_json);
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Administrators',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Чтение JSON из файла: ' || p_filename
-            );
-            commit;
-        exception
-            when others then
-                if DBMS_LOB.ISOPEN(v_bfile) = 1 then
-                    DBMS_LOB.CLOSE(v_bfile);
-                end if;
-                raise;
-        end import_json_from_file;
-    
-        procedure import_currencies_json(
-            p_admin_id       in number,
-            p_json           in clob,
-            p_imported_count out number
-        ) is
-            v_items JSON_ARRAY_T;
-            v_row JSON_OBJECT_T;
-            v_code varchar2(32767);
-            v_name varchar2(32767);
-        begin
-            require_active_admin(p_admin_id);
-            v_items := read_import_array(p_json);
-            for i in 0 .. v_items.get_size - 1 loop
-                v_row := read_import_object(v_items, i);
-                v_code := upper(trim(v_row.get_string('currencyCode')));
-                v_name := trim(v_row.get_string('currencyName'));
-                if v_code is null or not regexp_like(v_code, '^[A-Z]{3}$', 'c')
-                   or v_name is null or length(v_name) > 50 then
-                    RAISE_APPLICATION_ERROR(-20501, 'Некорректный код или название валюты в JSON.');
-                end if;
-            end loop;
-    
-            merge into Currencies dst
-            using (
-                select upper(trim(jt.currency_code)) as currency_code,
-                       trim(jt.currency_name)        as currency_name
-                from JSON_TABLE(
-                    p_json, '$[*]' error on error
-                    columns (
-                        currency_code varchar2(10 char) path '$.currencyCode' error on error,
-                        currency_name varchar2(50 char) path '$.currencyName' error on error
-                    )
-                ) jt
-            ) src
-            on (dst.currency_code = src.currency_code)
-            when matched then
-                update set dst.currency_name = src.currency_name
-            when not matched then
-                insert (currency_code, currency_name)
-                values (src.currency_code, src.currency_name);
-    
-            p_imported_count := sql%rowcount;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Currencies',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Импорт валют из JSON: ' || p_imported_count || ' строк'
-            );
-            commit;
-        end import_currencies_json;
-    
-        procedure import_card_types_json(
-            p_admin_id       in number,
-            p_json           in clob,
-            p_imported_count out number
-        ) is
-            v_items JSON_ARRAY_T;
-            v_row JSON_OBJECT_T;
-            v_code varchar2(32767);
-            v_name varchar2(32767);
-        begin
-            require_active_admin(p_admin_id);
-            v_items := read_import_array(p_json);
-            for i in 0 .. v_items.get_size - 1 loop
-                v_row := read_import_object(v_items, i);
-                v_code := upper(trim(v_row.get_string('cardTypeCode')));
-                v_name := trim(v_row.get_string('cardTypeName'));
-                if v_code is null or not regexp_like(v_code, '^[A-Z0-9_]{1,20}$', 'c')
-                   or v_name is null or length(v_name) > 50
-                   or not pkg_bank_validate.valid_limits(v_row.get_number('dailyLimit'), v_row.get_number('operationLimit')) then
-                    RAISE_APPLICATION_ERROR(-20501, 'Некорректный код, название или лимиты типа карты в JSON.');
-                end if;
-            end loop;
-    
-            merge into CardTypes dst
-            using (
-                select upper(trim(jt.card_type_code)) as card_type_code,
-                       trim(jt.card_type_name)        as card_type_name,
-                       jt.daily_limit                 as daily_limit,
-                       jt.operation_limit             as operation_limit
-                from JSON_TABLE(
-                    p_json, '$[*]' error on error
-                    columns (
-                        card_type_code  varchar2(20 char) path '$.cardTypeCode'   error on error,
-                        card_type_name  varchar2(50 char) path '$.cardTypeName'   error on error,
-                        daily_limit     number(17, 2)     path '$.dailyLimit'     error on error,
-                        operation_limit number(17, 2)     path '$.operationLimit' error on error
-                    )
-                ) jt
-            ) src
-            on (dst.card_type_code = src.card_type_code)
-            when matched then
-                update set dst.card_type_name  = src.card_type_name,
-                           dst.daily_limit     = src.daily_limit,
-                           dst.operation_limit = src.operation_limit
-            when not matched then
-                insert (card_type_code, card_type_name, daily_limit, operation_limit)
-                values (src.card_type_code, src.card_type_name, src.daily_limit, src.operation_limit);
-    
-            p_imported_count := sql%rowcount;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'CardTypes',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Импорт типов карт из JSON: ' || p_imported_count || ' строк'
-            );
-            commit;
-        end import_card_types_json;
-    
-        procedure import_operations_json(
-            p_admin_id        in number,
-            p_json            in clob,
-            p_processed_count out number
-        ) is
-            v_owner_id number;
-            v_op_id    number;
-            v_items    JSON_ARRAY_T;
-        begin
-            savepoint sp_import_ops;
-            require_active_admin(p_admin_id);
-            v_items := read_import_array(p_json);
-            for i in 0 .. v_items.get_size - 1 loop
-                declare
-                    v_row JSON_OBJECT_T := read_import_object(v_items, i);
-                    v_account NUMBER := v_row.get_number('fromAccountId');
-                    v_card NUMBER := v_row.get_number('cardId');
-                begin
-                    if v_account is null or v_account <= 0 or v_account <> trunc(v_account)
-                       or (v_card is not null and (v_card <= 0 or v_card <> trunc(v_card))) then
-                        RAISE_APPLICATION_ERROR(-20501, 'Идентификаторы счёта и карты должны быть положительными целыми числами.');
+                    if UTL_FILE.IS_OPEN(v_file) then
+                        UTL_FILE.FCLOSE(v_file);
                     end if;
-                end;
-            end loop;
-            pkg_bank_session.set_import_mode(true);
-            p_processed_count := 0;
-    
-            for r in (
-                select jt.from_account_id,
-                       jt.to_account_number,
-                       upper(trim(jt.operation_type)) as operation_type,
-                       jt.amount,
-                       jt.description,
-                       jt.card_id
-                from JSON_TABLE(
-                    p_json, '$[*]' error on error
-                    columns (
-                        from_account_id   number            path '$.fromAccountId'   error on error,
-                        to_account_number varchar2(34 char) path '$.toAccountNumber' null on empty,
-                        operation_type    varchar2(20 char) path '$.operationType'   error on error,
-                        amount            number     path '$.amount'          error on error,
-                        description       varchar2(250 char) path '$.description'    null on empty,
-                        card_id           number            path '$.cardId'          null on empty
-                    )
-                ) jt
-            ) loop
-                select owner_id into v_owner_id
-                from BankAccounts
-                where account_id = r.from_account_id;
-    
-                if r.operation_type = 'TRANSFER' then
-                    pkg_bank_client_api.transfer_by_account(
-                        p_user_id           => v_owner_id,
-                        p_from_account_id   => r.from_account_id,
-                        p_to_account_number => r.to_account_number,
-                        p_amount            => r.amount,
-                        p_description       => r.description,
-                        p_card_id           => r.card_id,
-                        p_operation_id      => v_op_id
+                    raise;
+            end export_json_to_file;
+
+
+        procedure import_json_from_file(p_admin_id in number, p_filename in varchar2, p_json out clob)
+            is
+                v_bfile       bfile;
+                v_dest_offset integer := 1;
+                v_src_offset  integer := 1;
+                v_lang_ctx    integer := DBMS_LOB.DEFAULT_LANG_CTX;
+                v_warning     integer;
+            begin
+                require_active_admin(p_admin_id);
+                validate_filename(p_filename);
+
+                -- Ссылка на файл json --
+                v_bfile := BFILENAME('BANK_JSON_DIR', p_filename);
+                DBMS_LOB.CREATETEMPORARY(p_json, true);
+                DBMS_LOB.OPEN(v_bfile, DBMS_LOB.LOB_READONLY);
+
+                DBMS_LOB.LOADCLOBFROMFILE(
+                    dest_lob => p_json,
+                    src_bfile => v_bfile,
+                    amount => DBMS_LOB.LOBMAXSIZE,
+                    dest_offset => v_dest_offset,
+                    src_offset => v_src_offset,
+                    bfile_csid => NLS_CHARSET_ID('AL32UTF8'),
+                    lang_context => v_lang_ctx,
+                    warning => v_warning
+                );
+                DBMS_LOB.CLOSE(v_bfile);
+
+                validate_json_text(p_json);
+
+                pkg_bank_audit.log_event(
+                    p_action_type => 'INSERT',
+                    p_admin_id => p_admin_id,
+                    p_entity_name => 'Administrators',
+                    p_entity_id => p_admin_id,
+                    p_details => 'Чтение JSON из файла: ' || p_filename
+                );
+                commit;
+            exception
+                when others then
+                    if DBMS_LOB.ISOPEN(v_bfile) = 1 then
+                        DBMS_LOB.CLOSE(v_bfile);
+                    end if;
+                    raise;
+            end import_json_from_file;
+
+
+        procedure import_demo_data(p_admin_id in number, p_json in clob, p_clients out number, p_accounts out number, p_count out number, p_total out number)
+            is
+                -- Надо как-то связать полученные из json объекты и id уже существующих объектов бд чтобы в дальнейшем обработать--
+                type numbers_by_ref is table of number index by pls_integer;
+                type codes_by_ref is table of varchar2(32) index by pls_integer;
+                type dates_by_ref is table of date index by pls_integer;
+
+                type t_num_list is table of number index by pls_integer;
+                type t_str_list is table of varchar2(250 char) index by pls_integer;
+                type t_kind_list is table of varchar2(20) index by pls_integer;
+                type t_ts_list is table of timestamp(6) index by pls_integer;
+
+                client_ids numbers_by_ref;
+                account_ids numbers_by_ref;
+                balances numbers_by_ref;
+                overdrafts numbers_by_ref;
+                acc_currencies codes_by_ref;
+                acc_types codes_by_ref;
+                acc_statuses codes_by_ref;
+                deposit_funded dates_by_ref;
+                deposit_due dates_by_ref;
+                card_ids numbers_by_ref;
+                card_acc_refs numbers_by_ref;
+
+                client_id number;
+                account_id_value number;
+                card_id_value number;
+                employee_id_value number;
+                base_day date := trunc(sysdate) - 90;
+                default_issue_day date := trunc(sysdate) - 366;
+                default_expiry_day date := add_months(trunc(sysdate), 60);
+                has_accounts boolean := false;
+                source_id number;
+                target_id number;
+                previous_day number := -1;
+
+                v_email varchar2(254 char);
+                v_phone varchar2(16 char);
+                v_password varchar2(256);
+                v_user_status varchar2(20);
+                v_kyc char(1);
+                v_birth date;
+                v_issue date;
+                v_expiry date;
+                v_reg_at timestamp(6);
+
+                v_acc_status varchar2(20);
+                v_overdraft number;
+                v_rate number;
+                v_product varchar2(24 char);
+                v_through date;
+                v_opened_at timestamp(6);
+                v_closed_at timestamp(6);
+                v_match number;
+
+                v_pan_hash raw(32);
+                v_pin_hash raw(32);
+                v_card_status varchar2(20);
+                v_issued_at timestamp(6);
+                v_card_closed_at timestamp(6);
+
+                v_cards_count number := 0;
+                v_card_ops_count number := 0;
+                v_card_req_count number := 0;
+                v_sec_offset number;
+                v_batch_size number := 0;
+                c_batch_limit constant pls_integer := 5000;
+
+                v_from_ids t_num_list;
+                v_to_ids t_num_list;
+                v_kinds t_kind_list;
+                v_amounts t_num_list;
+                v_notes t_str_list;
+                v_created t_ts_list;
+                v_op_card_ids t_num_list;
+
+                v_upd_acc_ids t_num_list;
+                v_upd_balances t_num_list;
+                v_dep_acc_ids t_num_list;
+                v_dep_funded t_ts_list;
+                v_dep_due t_ts_list;
+                v_upd_idx pls_integer := 0;
+                v_dep_idx pls_integer := 0;
+
+                procedure check_duplicate_client(p_passport varchar2, p_personal varchar2, p_email varchar2, p_phone varchar2)
+                    is
+                        conflicting_client number;
+                    begin
+                        SELECT min(user_id)
+                            into conflicting_client
+                            FROM UserPassports
+                            WHERE issuing_country = 'BY' and passport_number_hash = pkg_bank_crypto.compute_hmac('BY:' || p_passport);
+
+                        if conflicting_client is not null then
+                            raise_application_error(-20531, 'Клиент с номером паспорта ' || p_passport || ' уже существует (ID ' || conflicting_client || ').');
+                        end if;
+
+                        SELECT min(user_id)
+                            into conflicting_client
+                            FROM UserPassports
+                            WHERE issuing_country = 'BY' and personal_number_hash = pkg_bank_crypto.compute_hmac('BY:' || p_personal);
+
+                        if conflicting_client is not null then
+                            raise_application_error(-20531, 'Личный номер в записи с паспортом ' || p_passport || ' уже используется (ID ' || conflicting_client || ').');
+                        end if;
+
+                        SELECT min(user_id)
+                            into conflicting_client
+                            FROM BankUsers
+                            WHERE contact_email = p_email or contact_phone = p_phone;
+
+                        if conflicting_client is not null then
+                            raise_application_error(-20531, 'Телефон или почта в записи с паспортом ' || p_passport || ' уже используются (ID ' || conflicting_client || ').');
+                        end if;
+                    end check_duplicate_client;
+
+
+                -- Сбрасываем бач по таблицам --
+                procedure flush_operations_batch
+                    is
+                        v_new_op_ids t_num_list; -- Все операции --
+                        v_cop_op_ids t_num_list; -- Где указаны карты --
+                        v_cop_card_ids t_num_list;
+                        v_cop_idx pls_integer := 0; -- Обработанные операции --
+                    begin
+                        if v_batch_size = 0 then
+                            return;
+                        end if;
+
+                        forall i in 1 .. v_batch_size
+                            insert into Operations(from_account_id, to_account_id, operation_type, amount, description, created_at)
+                                            values(v_from_ids(i), v_to_ids(i), v_kinds(i), v_amounts(i), v_notes(i), v_created(i))
+                                            returning operation_id bulk collect into v_new_op_ids;
+
+                        for i in 1 .. v_new_op_ids.count loop
+                            if v_op_card_ids(i) is not null then
+                                v_cop_idx := v_cop_idx + 1;
+                                v_cop_op_ids(v_cop_idx) := v_new_op_ids(i);
+                                v_cop_card_ids(v_cop_idx) := v_op_card_ids(i);
+                            end if;
+                        end loop;
+
+                        if v_cop_idx > 0 then
+                            forall j in 1 .. v_cop_idx
+                                insert into CardOperations(operation_id, card_id)
+                                                    values(v_cop_op_ids(j), v_cop_card_ids(j));
+                            v_card_ops_count := v_card_ops_count + v_cop_idx;
+                        end if;
+
+                        v_from_ids.delete;
+                        v_to_ids.delete;
+                        v_kinds.delete;
+                        v_amounts.delete;
+                        v_notes.delete;
+                        v_created.delete;
+                        v_op_card_ids.delete;
+                        v_batch_size := 0;
+                    end flush_operations_batch;
+
+
+                begin
+                    require_active_admin(p_admin_id);
+                    validate_json_text(p_json);
+
+                    SELECT min(employee_id)
+                        into employee_id_value
+                        FROM Employees
+                        WHERE employee_status = 'ACTIVE';
+
+                    if employee_id_value is null then
+                        raise_application_error(-20532, 'Для импорта нужен активный сотрудник банка.');
+                    end if;
+
+                    has_accounts := json_exists(p_json, '$.accounts[0]');
+                    p_clients := 0;
+                    p_accounts := 0;
+                    p_count := 0;
+
+                    for c in (
+                        SELECT j.*
+                            FROM json_table(p_json, '$.clients[*]' error on error columns(
+                                row_no for ordinality, -- Нумеруем выбранные id по порядку --
+                                ref number path '$.ref',
+                                first_name varchar2(70 char) path '$.firstName',
+                                last_name varchar2(70 char) path '$.lastName',
+                                father_name varchar2(70 char) path '$.fatherName' null on empty,
+                                birth_text varchar2(10) path '$.birthDate',
+                                gender varchar2(1) path '$.gender',
+                                email varchar2(254 char) path '$.email',
+                                phone varchar2(16 char) path '$.phone',
+                                password_raw varchar2(256) path '$.password' null on empty,
+                                user_status varchar2(20) path '$.status' null on empty,
+                                passport_no varchar2(20) path '$.passportNumber',
+                                personal_no varchar2(20) path '$.personalNumber',
+                                issue_text varchar2(10) path '$.issueDate' null on empty,
+                                expiry_text varchar2(10) path '$.expiryDate' null on empty,
+                                reg_days_ago number path '$.registeredDaysAgo' null on empty
+                            )
+                        ) j order by j.row_no
+                    ) loop
+                        v_email := lower(trim(c.email));
+                        v_phone := trim(c.phone);
+                        v_user_status := upper(nvl(trim(c.user_status), 'ACTIVE'));
+
+                        if c.ref is null or c.ref not between 1 and 2147483647 or c.ref <> trunc(c.ref) or not pkg_bank_validate.valid_email(v_email) or c.gender is null or c.gender not in ('M', 'F') or not pkg_bank_validate.valid_name(c.first_name) or not pkg_bank_validate.valid_name(c.last_name) or (trim(c.father_name) is not null and not pkg_bank_validate.valid_name(c.father_name)) or not pkg_bank_validate.valid_phone(v_phone) or v_user_status not in ('PENDING', 'ACTIVE', 'FROZEN', 'BLOCKED', 'CLOSED') then
+                            raise_application_error(-20530, 'Некорректная запись клиента № ' || c.row_no || '.');
+                        end if;
+
+                        v_birth := to_date(c.birth_text, 'FXYYYY-MM-DD');
+                        v_issue := case when c.issue_text is not null then to_date(c.issue_text, 'FXYYYY-MM-DD') else default_issue_day end;
+                        v_expiry := case when c.expiry_text is not null then to_date(c.expiry_text, 'FXYYYY-MM-DD') else default_expiry_day end;
+                        pkg_bank_validate.validate_document('BY', c.passport_no, c.personal_no, v_birth, v_issue, v_expiry);
+
+                        if client_ids.exists(c.ref) then
+                            raise_application_error(-20530, 'Повтор ссылки на клиента в записи № ' || c.row_no || '.');
+                        end if;
+                        check_duplicate_client(c.passport_no, c.personal_no, v_email, v_phone);
+
+                        v_kyc := case when v_user_status = 'PENDING' then '0' else '1' end;
+                        v_password := case when trim(c.password_raw) is not null then c.password_raw else substr(v_email, 1, instr(v_email, '@') - 1) end;
+                        v_reg_at := cast(trunc(sysdate) - greatest(0, nvl(c.reg_days_ago, 120)) as timestamp) + numtodsinterval(mod(c.row_no * 37, 50000) + 28800, 'SECOND');
+
+                        begin
+                            INSERT into BankUsers(first_name, last_name, father_name, date_of_birth, gender, contact_email, contact_phone, user_password, kyc_verified, user_status, registered_at)
+                                            VALUES(trim(c.first_name), trim(c.last_name), trim(c.father_name), v_birth, c.gender, v_email, v_phone, v_password, v_kyc, v_user_status, v_reg_at)
+                                            returning user_id into client_id;
+
+                            INSERT into UserPassports(user_id, issuing_country, passport_number_enc, passport_number_hash, personal_number_enc, personal_number_hash, issue_date, expiry_date)
+                                                VALUES(client_id, 'BY', pkg_bank_crypto.encrypt_aes256(c.passport_no), pkg_bank_crypto.compute_hmac('BY:' || c.passport_no), pkg_bank_crypto.encrypt_aes256(c.personal_no), pkg_bank_crypto.compute_hmac('BY:' || c.personal_no), v_issue, v_expiry);
+
+                            if not has_accounts then
+                                insert into BankAccounts(owner_id, currency_code, opened_by, account_number, account_type, daily_limit, operation_limit, opened_at)
+                                                    values(client_id, 'BYN', employee_id_value, 'BY13DEMO3013' || to_char(client_id, 'FM0000000000000000'), 'CURRENT', 100000, 50000, base_day)
+                                                    returning account_id into account_id_value;
+
+                                account_ids(c.ref) := account_id_value;
+                                balances(c.ref) := 0;
+                                overdrafts(c.ref) := 0;
+                                acc_currencies(c.ref) := 'BYN';
+                                acc_types(c.ref) := 'CURRENT';
+                                acc_statuses(c.ref) := 'ACTIVE';
+                                p_accounts := p_accounts + 1;
+                            end if;
+                        exception when dup_val_on_index then
+                            check_duplicate_client(c.passport_no, c.personal_no, v_email, v_phone);
+                            raise_application_error(-20531, 'Не удалось сохранить клиента с паспортом ' || c.passport_no || ' из-за совпадения реквизитов.');
+                        end;
+
+                        client_ids(c.ref) := client_id;
+                        p_clients := p_clients + 1;
+                    end loop;
+
+                    if p_clients = 0 then
+                        raise_application_error(-20530, 'В файле нет клиентов для импорта.');
+                    end if;
+
+                    if has_accounts then
+                        for a in (
+                            select j.* from json_table(p_json, '$.accounts[*]' error on error columns(
+                                row_no for ordinality,
+                                ref number path '$.ref',
+                                client_ref number path '$.clientRef',
+                                acc_no varchar2(34 char) path '$.number',
+                                currency varchar2(3 char) path '$.currency',
+                                acc_type varchar2(20) path '$.type',
+                                acc_status varchar2(20) path '$.status' null on empty,
+                                overdraft number path '$.overdraftLimit' null on empty,
+                                rate number path '$.annualRate' null on empty,
+                                product_code varchar2(24 char) path '$.productCode' null on empty,
+                                daily_lim number path '$.dailyLimit',
+                                op_lim number path '$.operationLimit',
+                                opened_days_ago number path '$.openedDaysAgo' null on empty
+                            )) j order by j.row_no
+                        ) loop
+                            v_acc_status := upper(nvl(trim(a.acc_status), 'ACTIVE'));
+                            v_overdraft := nvl(a.overdraft, 0);
+                            v_rate := nvl(a.rate, 0);
+
+                            if a.ref is null or a.ref not between 1 and 2147483647 or a.ref <> trunc(a.ref)
+                               or account_ids.exists(a.ref)
+                               or a.client_ref is null or not client_ids.exists(a.client_ref)
+                               or a.acc_no is null or not regexp_like(a.acc_no, '^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$', 'c')
+                               or a.currency is null or a.currency not in ('BYN', 'USD', 'EUR')
+                               or a.acc_type is null or a.acc_type not in ('CURRENT', 'SAVINGS', 'DEPOSIT', 'CREDIT')
+                               or v_acc_status not in ('ACTIVE', 'FROZEN', 'BLOCKED', 'CLOSED')
+                               or not pkg_bank_validate.valid_limits(a.daily_lim, a.op_lim)
+                               or not pkg_bank_validate.valid_money(v_overdraft)
+                               or (a.acc_type <> 'CREDIT' and v_overdraft <> 0)
+                               or not pkg_bank_validate.valid_rate(v_rate) then
+                                raise_application_error(-20530, 'Некорректная запись счёта № ' || a.row_no || '.');
+                            end if;
+
+                            v_product := upper(trim(a.product_code));
+                            v_through := null;
+                            if a.acc_type in ('SAVINGS', 'DEPOSIT') then
+                                if a.acc_type = 'SAVINGS' then
+                                    v_product := nvl(v_product, 'SAV_' || a.currency);
+                                    v_through := trunc(sysdate) - 1;
+                                else
+                                    v_product := nvl(v_product, 'DEP_BYN_6');
+                                end if;
+                                select count(*) into v_match from InterestProducts
+                                where product_code = v_product and account_type = a.acc_type and currency_code = a.currency;
+                                if v_match = 0 then
+                                    raise_application_error(-20530, 'Неизвестный процентный тариф ' || v_product || ' в записи счёта № ' || a.row_no || '.');
+                                end if;
+                                if a.rate is null then
+                                    v_rate := nvl(pkg_bank_interest.annual_rate(v_product, sysdate), 0);
+                                end if;
+                            elsif v_product is not null then
+                                raise_application_error(-20530, 'Тариф допустим только для SAVINGS и DEPOSIT в счёте № ' || a.row_no || '.');
+                            end if;
+
+                            v_opened_at := cast(trunc(sysdate) - greatest(91, nvl(a.opened_days_ago, 95)) as timestamp)
+                                         + numtodsinterval(mod(a.row_no * 53, 40000) + 32400, 'SECOND');
+                            v_closed_at := case
+                                when v_acc_status = 'CLOSED' then
+                                    greatest(v_opened_at + numtodsinterval(1, 'HOUR'), cast(base_day + 89 as timestamp) + numtodsinterval(86300, 'SECOND'))
+                                else null
+                            end;
+
+                            begin
+                                insert into BankAccounts(owner_id, currency_code, opened_by, account_number, account_type, account_status, overdraft_limit, annual_interest_rate, daily_limit, operation_limit, interest_product_code, interest_through, opened_at, closed_at)
+                                    values (
+                                        client_ids(a.client_ref), a.currency, employee_id_value, a.acc_no, a.acc_type, v_acc_status,
+                                        v_overdraft, v_rate, a.daily_lim, a.op_lim,
+                                        v_product, v_through, v_opened_at, v_closed_at
+                                    ) returning account_id into account_id_value;
+                            exception when dup_val_on_index then
+                                raise_application_error(-20531, 'Счёт с номером ' || a.acc_no || ' уже существует.');
+                            end;
+
+                            account_ids(a.ref) := account_id_value;
+                            balances(a.ref) := 0;
+                            overdrafts(a.ref) := v_overdraft;
+                            acc_currencies(a.ref) := a.currency;
+                            acc_types(a.ref) := a.acc_type;
+                            acc_statuses(a.ref) := v_acc_status;
+                            p_accounts := p_accounts + 1;
+                        end loop;
+                    end if;
+
+                    if account_ids.count = 0 then
+                        raise_application_error(-20530, 'В файле нет счетов для импорта.');
+                    end if;
+
+                    if json_exists(p_json, '$.cards[0]') then
+                        for k in (
+                            select j.* from json_table(p_json, '$.cards[*]' error on error columns(
+                                row_no for ordinality,
+                                ref number path '$.ref',
+                                acc_ref number path '$.accountRef',
+                                card_type varchar2(20 char) path '$.cardType',
+                                pan varchar2(19) path '$.cardNumber',
+                                holder varchar2(40 char) path '$.holderName',
+                                payment_sys varchar2(20 char) path '$.paymentSystem',
+                                pin varchar2(4) path '$.pin',
+                                card_status varchar2(20 char) path '$.status' null on empty,
+                                issued_days_ago number path '$.issuedDaysAgo' null on empty,
+                                expiry_text varchar2(10) path '$.expiryDate'
+                            )) j order by j.row_no
+                        ) loop
+                            v_card_status := upper(nvl(trim(k.card_status), 'ACTIVE'));
+                            if k.ref is null or k.ref not between 1 and 2147483647 or k.ref <> trunc(k.ref)
+                               or card_ids.exists(k.ref)
+                               or k.acc_ref is null or not account_ids.exists(k.acc_ref)
+                               or k.pan is null or not regexp_like(k.pan, '^[0-9]{16}$', 'c')
+                               or k.pin is null or not regexp_like(k.pin, '^[0-9]{4}$', 'c')
+                               or k.card_type is null or upper(trim(k.card_type)) not in ('CLASSIC', 'GOLD', 'PLATINUM')
+                               or k.payment_sys is null or upper(trim(k.payment_sys)) not in ('VISA', 'MASTERCARD', 'BELKART', 'MIR')
+                               or v_card_status not in ('ACTIVE', 'FROZEN', 'BLOCKED', 'EXPIRED', 'CLOSED')
+                               or k.holder is null or not regexp_like(upper(trim(k.holder)), '^[A-Z][A-Z .-]*$', 'c') then
+                                raise_application_error(-20530, 'Некорректная запись карты № ' || k.row_no || '.');
+                            end if;
+
+                            v_issued_at := cast(trunc(sysdate) - greatest(91, nvl(k.issued_days_ago, 92)) as timestamp)
+                                         + numtodsinterval(mod(k.row_no * 29, 40000) + 32400, 'SECOND');
+                            v_expiry := to_date(k.expiry_text, 'FXYYYY-MM-DD');
+                            if v_expiry <= trunc(v_issued_at) then
+                                raise_application_error(-20530, 'Срок действия карты № ' || k.row_no || ' должен быть позже даты выпуска.');
+                            end if;
+                            v_card_closed_at := case
+                                when v_card_status = 'CLOSED' then
+                                    greatest(v_issued_at + numtodsinterval(1, 'HOUR'), cast(base_day + 89 as timestamp) + numtodsinterval(86300, 'SECOND'))
+                                else null
+                            end;
+
+                            v_pan_hash := pkg_bank_crypto.compute_hmac(k.pan);
+                            v_pin_hash := pkg_bank_crypto.compute_hmac(RAWTOHEX(v_pan_hash) || ':' || k.pin);
+
+                            begin
+                                insert into BankCards(account_id, card_type_code, issued_by, card_number_enc, card_number_hash, card_last4, card_holder_name, payment_system, expiry_date, pin_hash, card_status, issued_at, closed_at)
+                                    values (account_ids(k.acc_ref), upper(trim(k.card_type)), employee_id_value, pkg_bank_crypto.encrypt_aes256(k.pan), v_pan_hash, substr(k.pan, -4), upper(trim(k.holder)), upper(trim(k.payment_sys)), v_expiry, v_pin_hash, v_card_status, v_issued_at, v_card_closed_at)
+                                    returning card_id into card_id_value;
+                            exception when dup_val_on_index then
+                                raise_application_error(-20531, 'Карта в записи № ' || k.row_no || ' дублирует уже существующую карту.');
+                            end;
+
+                            card_ids(k.ref) := card_id_value;
+                            card_acc_refs(k.ref) := k.acc_ref;
+                            v_cards_count := v_cards_count + 1;
+                        end loop;
+                    end if;
+
+                    for o in (
+                        select j.* from json_table(p_json, '$.operations[*]' error on error columns(
+                            row_no for ordinality,
+                            source_ref number path '$.fromRef' null on empty,
+                            target_ref number path '$.toRef' null on empty,
+                            kind varchar2(20) path '$.type',
+                            amount number path '$.amount',
+                            day_offset number path '$.day',
+                            sec_offset number path '$.sec' null on empty,
+                            note varchar2(250 char) path '$.description',
+                            card_ref number path '$.cardRef' null on empty
+                        )) j
+                        order by j.row_no
+                    ) loop
+                        if o.day_offset is null or o.day_offset not between 0 and 89
+                           or o.day_offset <> trunc(o.day_offset) or o.day_offset < previous_day
+                           or not pkg_bank_validate.valid_money(o.amount) or o.amount <= 0 or o.amount > 500000
+                           or o.kind is null or o.kind not in ('DEPOSIT', 'TRANSFER', 'PAYMENT', 'WITHDRAWAL', 'INTEREST')
+                           or (o.kind in ('DEPOSIT', 'INTEREST', 'TRANSFER') and o.target_ref is null)
+                           or (o.kind in ('PAYMENT', 'WITHDRAWAL') and o.target_ref is not null)
+                           or (o.kind in ('DEPOSIT', 'INTEREST') and o.source_ref is not null)
+                           or (o.kind not in ('DEPOSIT', 'INTEREST') and o.source_ref is null)
+                           or (o.kind = 'TRANSFER' and o.source_ref = o.target_ref)
+                           or trim(o.note) is null then
+                            raise_application_error(-20530, 'Некорректная операция № ' || o.row_no);
+                        end if;
+
+                        v_sec_offset := nvl(o.sec_offset, mod(o.row_no, 86400));
+                        if v_sec_offset < 0 or v_sec_offset > 86399 or v_sec_offset <> trunc(v_sec_offset) then
+                            raise_application_error(-20530, 'Некорректное время операции № ' || o.row_no);
+                        end if;
+
+                        previous_day := o.day_offset;
+                        source_id := null;
+                        target_id := null;
+
+                        if o.source_ref is not null then
+                            if o.source_ref <> trunc(o.source_ref) or not account_ids.exists(o.source_ref)
+                               or (balances(o.source_ref) - o.amount) < -overdrafts(o.source_ref) then
+                                raise_application_error(-20530, 'Недопустимое списание в операции № ' || o.row_no);
+                            end if;
+                            source_id := account_ids(o.source_ref);
+                            balances(o.source_ref) := balances(o.source_ref) - o.amount;
+                        end if;
+
+                        if o.target_ref is not null then
+                            if o.target_ref <> trunc(o.target_ref) or not account_ids.exists(o.target_ref) then
+                                raise_application_error(-20530, 'Неизвестный получатель в операции № ' || o.row_no);
+                            end if;
+                            if o.kind = 'TRANSFER' and acc_currencies(o.source_ref) <> acc_currencies(o.target_ref) then
+                                raise_application_error(-20530, 'Межвалютный перевод в операции № ' || o.row_no);
+                            end if;
+                            target_id := account_ids(o.target_ref);
+                            balances(o.target_ref) := balances(o.target_ref) + o.amount;
+                            if o.kind = 'DEPOSIT' and acc_types(o.target_ref) = 'DEPOSIT' and not deposit_funded.exists(o.target_ref) then
+                                deposit_funded(o.target_ref) := base_day + o.day_offset;
+                                deposit_due(o.target_ref) := add_months(base_day + o.day_offset, 6);
+                            end if;
+                        end if;
+
+                        if o.card_ref is not null then
+                            if o.source_ref is null or not card_ids.exists(o.card_ref) or card_acc_refs(o.card_ref) <> o.source_ref then
+                                raise_application_error(-20530, 'Некорректная привязка карты в операции № ' || o.row_no);
+                            end if;
+                        end if;
+
+                        v_batch_size := v_batch_size + 1;
+                        v_from_ids(v_batch_size) := source_id;
+                        v_to_ids(v_batch_size) := target_id;
+                        v_kinds(v_batch_size) := o.kind;
+                        v_amounts(v_batch_size) := o.amount;
+                        v_notes(v_batch_size) := o.note;
+                        v_created(v_batch_size) := cast(base_day + o.day_offset as timestamp) + numtodsinterval(v_sec_offset, 'SECOND');
+                        v_op_card_ids(v_batch_size) := case when o.card_ref is not null then card_ids(o.card_ref) else null end;
+
+                        if v_batch_size >= c_batch_limit then
+                            flush_operations_batch;
+                        end if;
+                        p_count := p_count + 1;
+                    end loop;
+
+                    flush_operations_batch;
+
+                    declare
+                        ref_key pls_integer := account_ids.first;
+                    begin
+                        while ref_key is not null loop
+                            if acc_statuses(ref_key) = 'CLOSED' and balances(ref_key) <> 0 then
+                                raise_application_error(-20530, 'Закрытый счёт № ' || ref_key || ' должен иметь нулевой баланс.');
+                            end if;
+                            v_upd_idx := v_upd_idx + 1;
+                            v_upd_acc_ids(v_upd_idx) := account_ids(ref_key);
+                            v_upd_balances(v_upd_idx) := balances(ref_key);
+
+                            if deposit_funded.exists(ref_key) then
+                                v_dep_idx := v_dep_idx + 1;
+                                v_dep_acc_ids(v_dep_idx) := account_ids(ref_key);
+                                v_dep_funded(v_dep_idx) := deposit_funded(ref_key);
+                                v_dep_due(v_dep_idx) := deposit_due(ref_key);
+                            end if;
+                            ref_key := account_ids.next(ref_key);
+                        end loop;
+                    end;
+
+                    if v_upd_idx > 0 then
+                        forall i in 1 .. v_upd_idx
+                            update BankAccounts set balance = v_upd_balances(i) where account_id = v_upd_acc_ids(i);
+                    end if;
+
+                    if v_dep_idx > 0 then
+                        forall i in 1 .. v_dep_idx
+                            update BankAccounts
+                            set deposit_funded_on = v_dep_funded(i), deposit_due_on = v_dep_due(i)
+                            where account_id = v_dep_acc_ids(i);
+                    end if;
+
+                    pkg_bank_audit.log_event(
+                        p_action_type => 'INSERT',
+                        p_admin_id    => p_admin_id,
+                        p_entity_name => 'DemoData',
+                        p_entity_id   => p_admin_id,
+                        p_details     => 'Демо-импорт: клиентов ' || p_clients || ', счетов ' || p_accounts || ', карт ' || v_cards_count || ', операций ' || p_count || ', карточных ' || v_card_ops_count
                     );
-                elsif r.operation_type = 'PAYMENT' then
-                    pkg_bank_client_api.make_payment(
-                        p_user_id         => v_owner_id,
-                        p_from_account_id => r.from_account_id,
-                        p_amount          => r.amount,
-                        p_description     => r.description,
-                        p_card_id         => r.card_id,
-                        p_operation_id    => v_op_id
-                    );
-                else
-                    RAISE_APPLICATION_ERROR(-20503, 'Импорт JSON поддерживает только TRANSFER и PAYMENT (без обхода балансов).');
-                end if;
-    
-                p_processed_count := p_processed_count + 1;
-            end loop;
-    
-            pkg_bank_audit.log_event(
-                p_action_type => 'INSERT',
-                p_admin_id    => p_admin_id,
-                p_entity_name => 'Operations',
-                p_entity_id   => p_admin_id,
-                p_details     => 'Импорт и проведение операций из JSON: ' || p_processed_count
-            );
-            pkg_bank_session.set_import_mode(false);
-            commit;
-        exception
-            when others then
-                pkg_bank_session.set_import_mode(false);
-                rollback to sp_import_ops;
-                raise;
-        end import_operations_json;
-    end pkg_bank_json_api;
-    /
+
+                    begin
+                        execute immediate 'select count(*) from CardRequests' into v_card_req_count;
+                    exception
+                        when others then
+                            v_card_req_count := 0;
+                    end;
+
+                    SELECT (SELECT count(*) FROM Currencies) + (SELECT count(*) FROM CardTypes)
+                         + (SELECT count(*) FROM BankUsers) + (SELECT count(*) FROM UserPassports)
+                         + (SELECT count(*) FROM Employees) + (SELECT count(*) FROM Administrators)
+                         + (SELECT count(*) FROM BankAccounts) + (SELECT count(*) FROM BankCards)
+                         + (SELECT count(*) FROM Operations) + (SELECT count(*) FROM CardOperations)
+                         + (SELECT count(*) FROM AuditLog) + (SELECT count(*) FROM InterestProducts)
+                         + (SELECT count(*) FROM InterestRates) + (SELECT count(*) FROM AccountRequests)
+                         + v_card_req_count
+                        into p_total
+                        FROM dual;
+                    commit;
+                exception
+                    when others then
+                        rollback;
+                        raise;
+                end import_demo_data;
+            end pkg_bank_json_api;
+            /

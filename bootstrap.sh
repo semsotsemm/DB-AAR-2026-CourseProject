@@ -89,17 +89,6 @@ SQL
 @WebClientActivity.sql
 SQL
   fi
-  demo_import=$(sql "$owner" <<'SQL'
-select count(*) from user_objects
-where object_name='WEB_IMPORT_DEMO_DATA' and object_type='PROCEDURE' and status='VALID'
-  and exists (select 1 from user_source where name='WEB_IMPORT_DEMO_DATA' and type='PROCEDURE' and text like '%procedure check_duplicate_client%');
-SQL
-)
-  if [[ $demo_import =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
-    sql "$owner" <<'SQL'
-@WebDemoData.sql
-SQL
-  fi
   staff_roles=$(sql "$owner" <<'SQL'
 select count(*) from user_objects
 where object_name='PKG_WEB_STAFF_ROLES' and object_type='PACKAGE BODY' and status='VALID'
@@ -142,8 +131,8 @@ declare
 begin
   select count(*) into n from dba_objects where owner='BANK_OWNER' and status='VALID'
     and ((object_type='PACKAGE BODY' and object_name in ('PKG_BANK_AUTH','PKG_BANK_CLIENT_API','PKG_BANK_EMPLOYEE_API','PKG_BANK_SENIOR_EMP_API','PKG_BANK_ADMIN_API','PKG_BANK_JSON_API','PKG_BANK_REQUESTS','PKG_WEB_REPORTS','PKG_CARD_REQUESTS','PKG_REGISTRATION','PKG_WEB_CASH_DATA','PKG_WEB_STAFF_ROLES'))
-    or (object_type='PROCEDURE' and object_name in ('WEB_LOGIN_DIRECTOR','WEB_LOGIN_EMPLOYEE','WEB_ADMIN_STATS','WEB_OFFICE_LOOKUP','WEB_CLIENT_ACTIVITY','WEB_IMPORT_DEMO_DATA')));
-  if n<>18 then raise_application_error(-20001,'Check BANK_OWNER packages and WebLogin.sql'); end if;
+    or (object_type='PROCEDURE' and object_name in ('WEB_LOGIN_DIRECTOR','WEB_LOGIN_EMPLOYEE','WEB_ADMIN_STATS','WEB_OFFICE_LOOKUP','WEB_CLIENT_ACTIVITY')));
+  if n<>17 then raise_application_error(-20001,'Check BANK_OWNER packages and WebLogin.sql'); end if;
 end;
 /
 SQL

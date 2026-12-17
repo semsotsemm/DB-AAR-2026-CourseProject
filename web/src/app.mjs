@@ -16,7 +16,7 @@ export function createBankApplication({
   app.disable('x-powered-by');
 
   app.post(
-    ['/api/action/import-json', '/api/action/import-currencies', '/api/action/import-card-types'],
+    '/api/action/import-json',
     createRoleLimitedJsonParser(sessionManager, 'admin', '45mb')
   );
   app.post('/api/action/request-card', createRoleLimitedJsonParser(sessionManager, 'client', '12mb'));

@@ -118,9 +118,7 @@ function buildBankActions() {
     'set-client-status': createAction('admin', oraclePackages.admin, 'set_client_status', ':actor,:client,:status,:reason'),
 
     'export-json': createAction('admin', oraclePackages.json, 'export_operations_json', `:actor,${periodStart},${periodEnd},:json`),
-    'import-json': createAction('admin', oraclePackages.json, 'import_operations_json', ':actor,:payload,:count'),
-    'import-currencies': createAction('admin', oraclePackages.json, 'import_currencies_json', ':actor,:payload,:count'),
-    'import-card-types': createAction('admin', oraclePackages.json, 'import_card_types_json', ':actor,:payload,:count')
+    'import-json': createAction('admin', oraclePackages.json, 'import_demo_data', ':actor,:payload,:clientCount,:accountCount,:count,:total')
   };
 }
 
@@ -146,7 +144,7 @@ export const loginProcedures = {
 export const logoutProcedure = createProcedure(`${oraclePackages.auth}.logout`);
 export const readCardDesign = createProcedure(`${oraclePackages.cardRequests}.picture`, ':actor,:sessionRole,:request,:image');
 export const importDemo = createProcedure(`${oraclePackages.cashData}.import_demo`, ':actor,:payload,:count,:total');
-export const importDemoData = createProcedure('web_import_demo_data', ':actor,:payload,:clientCount,:accountCount,:count,:total');
+export const importDemoData = createProcedure(`${oraclePackages.json}.import_demo_data`, ':actor,:payload,:clientCount,:accountCount,:count,:total');
 export const checkStaffSession = createProcedure(`${oraclePackages.staffRoles}.check_staff_session`, ':actor');
 export const syncClientStatus = createProcedure(`${oraclePackages.bankRequests}.sync_client_status`, ':actor,:accountStatus');
 

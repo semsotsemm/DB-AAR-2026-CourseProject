@@ -50,7 +50,7 @@ export class OracleGateway {
   static DEFAULT_CALL_TIMEOUT_MS = 20_000;
   static DEMO_IMPORT_TIMEOUT_MS = 240_000;
   static MAX_CURSOR_ROWS = 200;
-  static DEMO_IMPORT_PROCEDURE = 'web_import_demo_data';
+  static DEMO_IMPORT_PROCEDURE = 'pkg_bank_json_api.import_demo_data';
   static OPTIONAL_PASSWORD_PROCEDURES = new Set([
     'pkg_web_staff_roles.update_staff',
     'pkg_web_reports.update_client'
