@@ -1,5 +1,6 @@
 create or replace package pkg_web_cash_data authid definer as
     procedure withdraw(p_employee number,p_account number,p_amount number,p_id out number);
+    procedure update_limits(p_employee number,p_account number,p_daily number,p_operation number);
     procedure import_demo(p_admin number,p_json clob,p_count out number,p_total out number);
 end;
 /
@@ -21,6 +22,43 @@ create or replace package body pkg_web_cash_data as
         commit;
     exception when others then
         pkg_bank_session.set_import_mode(false);
+        rollback;
+        raise;
+    end;
+
+    procedure update_limits(p_employee number,p_account number,p_daily number,p_operation number) is
+        v_employee number;
+        v_status BankAccounts.account_status%type;
+    begin
+        pkg_bank_session.require_identity('EMPLOYEE',p_employee);
+        select employee_id into v_employee from Employees
+        where employee_id=p_employee and employee_status='ACTIVE'
+          and (login_locked_until is null or login_locked_until<=systimestamp);
+
+        if not pkg_bank_validate.valid_limits(p_daily,p_operation) then
+            raise_application_error(-20309,'Лимиты должны удовлетворять: daily_limit >= operation_limit > 0.');
+        end if;
+
+        begin
+            select account_status into v_status from BankAccounts
+            where account_id=p_account for update wait 5;
+        exception when no_data_found then
+            raise_application_error(-20305,'Счёт не найден.');
+        end;
+
+        if v_status='CLOSED' then
+            raise_application_error(-20309,'Нельзя менять лимиты закрытого счёта.');
+        end if;
+
+        update BankAccounts
+        set daily_limit=p_daily, operation_limit=p_operation
+        where account_id=p_account;
+
+        pkg_bank_audit.log_event(p_action_type=>'UPDATE',p_employee_id=>p_employee,
+            p_entity_name=>'BankAccounts',p_entity_id=>p_account,
+            p_details=>'Новые лимиты: operation='||p_operation||', daily='||p_daily);
+        commit;
+    exception when others then
         rollback;
         raise;
     end;

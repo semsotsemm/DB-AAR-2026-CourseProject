@@ -28,6 +28,41 @@ CREATE Table CardTypes(
 
 
 
+CREATE Table InterestProducts(
+    product_code varchar2(24 char),
+    product_name varchar2(100 char) not null,
+    account_type varchar2(20 char) not null,
+    currency_code char(3 char) not null,
+    term_months number(3),
+    min_amount number(17, 2) default 0 not null,
+
+
+    constraint pk_ip_product_code primary key (product_code) using index tablespace TS_BANK_IDX,
+    constraint fk_ip_currency foreign key (currency_code) references Currencies(currency_code),
+    constraint chk_ip_terms check (
+        (account_type = 'SAVINGS' and term_months is null and min_amount = 0)
+        or (account_type = 'DEPOSIT' and term_months is not null and term_months between 1 and 120 and min_amount > 0)
+    )
+)
+    tablespace TS_BANK_REF;
+
+
+
+CREATE Table InterestRates(
+    product_code varchar2(24 char),
+    effective_on date,
+    annual_rate number(5, 2) not null,
+
+
+    constraint pk_ir_product_day primary key (product_code, effective_on) using index tablespace TS_BANK_IDX,
+    constraint fk_ir_product foreign key (product_code) references InterestProducts(product_code),
+    constraint chk_ir_rate check (annual_rate between 0 and 100),
+    constraint chk_ir_day check (effective_on = trunc(effective_on))
+)
+    tablespace TS_BANK_REF;
+
+
+
 CREATE Table BankUsers(
     user_id number generated always as identity,
 
@@ -164,12 +199,19 @@ CREATE Table BankAccounts(
 
     opened_at timestamp(6) default SYSTIMESTAMP not null,
     closed_at timestamp(6),
+    interest_product_code varchar2(24 char),
+    interest_through date,
+    interest_remainder number(12, 10) default 0 not null,
+    deposit_funded_on date,
+    deposit_due_on date,
+    deposit_paid_on date,
 
 
     constraint pk_ba_account_id primary key (account_id) using index tablespace TS_BANK_IDX,
     constraint fk_ba_owner_id foreign key (owner_id) references BankUsers(user_id),
     constraint fk_ba_currency_code foreign key (currency_code) references Currencies(currency_code),
     constraint fk_ba_opened_by foreign key (opened_by) references Employees(employee_id),
+    constraint fk_ba_interest_product_code foreign key (interest_product_code) references InterestProducts(product_code),
     constraint uq_ba_account_number unique (account_number) using index tablespace TS_BANK_IDX,
     constraint chk_ba_account_number check (regexp_like(account_number, '^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$')),
     constraint chk_ba_account_type check (account_type in ('CURRENT', 'SAVINGS', 'DEPOSIT', 'CREDIT')),
@@ -243,13 +285,13 @@ CREATE Table Operations(
     constraint pk_op_operation_id primary key (operation_id) using index tablespace TS_BANK_IDX,
     constraint fk_op_from_account_id foreign key (from_account_id) references BankAccounts(account_id),
     constraint fk_op_to_account_id foreign key (to_account_id) references BankAccounts(account_id),
-    constraint chk_op_operation_type check (operation_type in ('TRANSFER', 'PAYMENT', 'DEPOSIT', 'WITHDRAWAL')),
+    constraint chk_op_operation_type check (operation_type in ('TRANSFER', 'PAYMENT', 'DEPOSIT', 'WITHDRAWAL', 'INTEREST')),
     constraint chk_op_operation_status check (operation_status in ('PENDING', 'COMPLETED', 'FAILED', 'CANCELLED')),
     constraint chk_op_amount check (amount > 0),
     constraint chk_op_accounts check (
         (operation_type = 'TRANSFER' and from_account_id is not null and to_account_id is not null and from_account_id <> to_account_id)
         or (operation_type = 'PAYMENT' and from_account_id is not null and trim(description) is not null)
-        or (operation_type = 'DEPOSIT' and from_account_id is null and to_account_id is not null)
+        or (operation_type in ('DEPOSIT', 'INTEREST') and from_account_id is null and to_account_id is not null)
         or (operation_type = 'WITHDRAWAL' and from_account_id is not null and to_account_id is null)
     )
 )

@@ -7,7 +7,6 @@ SET SERVEROUTPUT ON SIZE UNLIMITED
 @@04_CreateSequences.sql
 @@05_CreateFunctions.sql
 @@06_CreateTable.sql
-@@07_CreateInterestSchema.sql
 @@AccountRequests.sql
 @@08_CreateIndexes.sql
 @@09_CreateTriggers.sql

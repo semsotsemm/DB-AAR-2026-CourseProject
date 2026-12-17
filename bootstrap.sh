@@ -61,7 +61,9 @@ SQL
   fi
   account_request_api=$(sql "$owner" <<'SQL'
 select count(*) from user_source where name='PKG_BANK_REQUESTS' and type='PACKAGE BODY'
-  and text like '%return its original ID%';
+  and text like '%return its original ID%'
+  and exists (select 1 from user_procedures
+              where object_name='PKG_BANK_REQUESTS' and procedure_name='WEB_LOGIN_CLIENT');
 SQL
 )
   if [[ $account_request_api =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
@@ -99,7 +101,10 @@ SQL
 SQL
   fi
   staff_roles=$(sql "$owner" <<'SQL'
-select count(*) from user_objects where object_name='PKG_WEB_STAFF_ROLES' and object_type='PACKAGE BODY' and status='VALID';
+select count(*) from user_objects
+where object_name='PKG_WEB_STAFF_ROLES' and object_type='PACKAGE BODY' and status='VALID'
+  and exists (select 1 from user_procedures
+              where object_name='PKG_WEB_STAFF_ROLES' and procedure_name='CREATE_STAFF');
 SQL
 )
   if [[ $staff_roles =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
@@ -115,6 +120,18 @@ SQL
   if [[ $cash_data =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
     sql "$owner" <<'SQL'
 @WebCashAndImport.sql
+SQL
+  fi
+  web_reports=$(sql "$owner" <<'SQL'
+select count(*) from user_objects
+where object_name='PKG_WEB_REPORTS' and object_type='PACKAGE BODY' and status='VALID'
+  and exists (select 1 from user_procedures
+              where object_name='PKG_WEB_REPORTS' and procedure_name='UPDATE_CLIENT');
+SQL
+)
+  if [[ $web_reports =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
+    sql "$owner" <<'SQL'
+@WebReports.sql
 SQL
   fi
 fi

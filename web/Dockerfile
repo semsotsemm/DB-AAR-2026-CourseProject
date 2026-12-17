@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY server.mjs pages.mjs sessions.mjs ./
 COPY db ./db
+COPY src ./src
 COPY public ./public
 USER node
 EXPOSE 4180

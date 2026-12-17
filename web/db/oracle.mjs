@@ -1,82 +1,146 @@
 import oracle from 'oracledb';
-import { connectionOptions } from './config.mjs';
+import { defaultDatabaseConfig } from './config.mjs';
 
-const outputParameter = (type, maxSize) => ({ dir: oracle.BIND_OUT, type, ...(maxSize ? { maxSize } : {}) });
-const outputParameters = {
-  autoPin:outputParameter(oracle.STRING,4), image:outputParameter(oracle.BLOB), rows: outputParameter(oracle.CURSOR), id: outputParameter(oracle.NUMBER), iban: outputParameter(oracle.STRING, 128),
-  clientCount: outputParameter(oracle.NUMBER), accountCount: outputParameter(oracle.NUMBER),
-  total: outputParameter(oracle.NUMBER), count: outputParameter(oracle.NUMBER), json: outputParameter(oracle.CLOB)
-};
+export class OracleBindFactory {
+  constructor(driver = oracle) {
+    this.driver = driver;
+    const outputParam = (type, maxSize) => ({
+      dir: driver.BIND_OUT,
+      type,
+      ...(maxSize ? { maxSize } : {})
+    });
 
-// Oracle хранит контекст пользователя в подключении. Кабинет сохраняет его до выхода.
-export async function openDatabaseConnection(role) {
-  const connection = await oracle.getConnection(connectionOptions(role));
-  try {
-    await connection.execute("alter session set nls_numeric_characters = '.,'");
-    connection.callTimeout = 20_000;
-    return connection;
-  } catch (error) {
-    await connection.close().catch(() => {});
-    throw error;
+    this.outputParameters = {
+      autoPin: outputParam(driver.STRING, 4),
+      image: outputParam(driver.BLOB),
+      rows: outputParam(driver.CURSOR),
+      id: outputParam(driver.NUMBER),
+      iban: outputParam(driver.STRING, 128),
+      clientCount: outputParam(driver.NUMBER),
+      accountCount: outputParam(driver.NUMBER),
+      total: outputParam(driver.NUMBER),
+      count: outputParam(driver.NUMBER),
+      json: outputParam(driver.CLOB),
+      text: outputParam(driver.CLOB),
+      accountStatus: outputParam(driver.STRING, 32)
+    };
   }
-}
 
-function createProcedureBinds(parameters, values) {
-  const binds = {};
-  for (const [, name] of parameters.matchAll(/:(\w+)/g)) {
-    const value = values[name] ?? null;
-    if (Object.hasOwn(outputParameters, name)) {
-      binds[name] = outputParameters[name];
-    } else if (name === 'payload') {
-      binds[name] = { type: oracle.CLOB, val: value };
-    } else if (name === 'design') {
-      binds[name] = { type: oracle.BLOB, val: value };
-    } else if (name === 'actor') {
-      binds[name] = value;
-    } else {
-      binds[name] = value === null ? null : String(value);
+  createBinds(parameterTemplate, values = {}) {
+    const binds = {};
+    for (const [, paramName] of parameterTemplate.matchAll(/:(\w+)/g)) {
+      const value = values[paramName] ?? null;
+      if (Object.hasOwn(this.outputParameters, paramName)) {
+        binds[paramName] = this.outputParameters[paramName];
+      } else if (paramName === 'payload') {
+        binds[paramName] = { type: this.driver.CLOB, val: value };
+      } else if (paramName === 'design') {
+        binds[paramName] = { type: this.driver.BLOB, val: value };
+      } else if (paramName === 'actor') {
+        binds[paramName] = value;
+      } else {
+        binds[paramName] = value === null ? null : String(value);
+      }
     }
+    return binds;
   }
-  return binds;
 }
 
-// Имя процедуры берётся из серверного каталога, а данные идут отдельными параметрами.
-export async function executeProcedure(connection, procedure, values = {}) {
-  const { name, parameters } = procedure;
-  const binds = createProcedureBinds(parameters, values);
-  const passwordCheck = Object.hasOwn(binds, 'password')
-    ? "if :password is null then raise_application_error(-20103,'Введите пароль.'); end if; "
-    : '';
-  const statement = 'begin ' + passwordCheck + 'BANK_OWNER.' + name + '(' + parameters + '); end;';
-  const previousTimeout = connection.callTimeout;
-  if (name === 'web_import_demo_data') connection.callTimeout = 120_000;
-  let result;
-  try {
-    result = await connection.execute(statement, binds, { outFormat: oracle.OUT_FORMAT_OBJECT });
-  } finally {
-    connection.callTimeout = previousTimeout;
-  }
-  const data = result.outBinds ?? {};
+export class OracleGateway {
+  static DEFAULT_CALL_TIMEOUT_MS = 20_000;
+  static DEMO_IMPORT_TIMEOUT_MS = 240_000;
+  static MAX_CURSOR_ROWS = 200;
+  static DEMO_IMPORT_PROCEDURE = 'web_import_demo_data';
+  static OPTIONAL_PASSWORD_PROCEDURES = new Set([
+    'pkg_web_staff_roles.update_staff',
+    'pkg_web_reports.update_client'
+  ]);
 
-  if (data.rows) {
-    const cursor = data.rows;
+  constructor({
+    driver = oracle,
+    config = defaultDatabaseConfig,
+    bindFactory = new OracleBindFactory(driver)
+  } = {}) {
+    this.driver = driver;
+    this.config = config;
+    this.bindFactory = bindFactory;
+  }
+
+  async openConnection(role) {
+    const connection = await this.driver.getConnection(this.config.getConnectionOptions(role));
     try {
-      data.rows = await cursor.getRows(200);
-    } finally {
-      await cursor.close();
+      await connection.execute("alter session set nls_numeric_characters = '.,'");
+      connection.callTimeout = OracleGateway.DEFAULT_CALL_TIMEOUT_MS;
+      return connection;
+    } catch (error) {
+      await connection.close().catch(() => {});
+      throw error;
     }
   }
-  if (data.image) data.image = await data.image.getData();
-  if (data.json) data.json = await data.json.getData();
-  return data;
+
+  async executeProcedure(connection, procedure, values = {}) {
+    const { name, parameters } = procedure;
+    const binds = this.bindFactory.createBinds(parameters, values);
+    const passwordCheck = Object.hasOwn(binds, 'password') && !OracleGateway.OPTIONAL_PASSWORD_PROCEDURES.has(name)
+      ? "if :password is null then raise_application_error(-20103,'Введите пароль.'); end if; "
+      : '';
+    const statement = `begin ${passwordCheck}BANK_OWNER.${name}(${parameters}); end;`;
+
+    const previousTimeout = connection.callTimeout;
+    if (name === OracleGateway.DEMO_IMPORT_PROCEDURE) {
+      connection.callTimeout = OracleGateway.DEMO_IMPORT_TIMEOUT_MS;
+    }
+
+    let result;
+    try {
+      result = await connection.execute(statement, binds, {
+        outFormat: this.driver.OUT_FORMAT_OBJECT
+      });
+    } finally {
+      connection.callTimeout = previousTimeout;
+    }
+
+    const output = result.outBinds ?? {};
+    if (output.rows) {
+      const cursor = output.rows;
+      try {
+        output.rows = await cursor.getRows(OracleGateway.MAX_CURSOR_ROWS);
+      } finally {
+        await cursor.close();
+      }
+    }
+    if (output.image) {
+      output.image = await output.image.getData();
+    }
+    if (output.json) {
+      output.json = await output.json.getData();
+    }
+    if (output.text) {
+      output.text = await output.text.getData();
+    }
+    return output;
+  }
+
+  async withConnection(role, operation) {
+    const connection = await this.openConnection(role);
+    try {
+      return await operation(connection);
+    } finally {
+      await connection.close();
+    }
+  }
 }
 
-// Получить подключение для одной операции и закрыть его даже при ошибке.
-export async function withDatabaseConnection(role, operation) {
-  const connection = await openDatabaseConnection(role);
-  try {
-    return await operation(connection);
-  } finally {
-    await connection.close();
-  }
+export const defaultOracleGateway = new OracleGateway();
+
+export function openDatabaseConnection(role) {
+  return defaultOracleGateway.openConnection(role);
+}
+
+export function executeProcedure(connection, procedure, values = {}) {
+  return defaultOracleGateway.executeProcedure(connection, procedure, values);
+}
+
+export function withDatabaseConnection(role, operation) {
+  return defaultOracleGateway.withConnection(role, operation);
 }

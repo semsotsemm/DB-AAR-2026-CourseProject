@@ -32,7 +32,7 @@ CREATE or REPLACE View v_cards_masked
     join CardTypes ct on ct.card_type_code = bcd.card_type_code;
 
 
--- 3. История операций по каждому счёту (расход и приход через UNION ALL)
+
 CREATE or REPLACE View v_account_history
     as
     SELECT  op.operation_id,
@@ -64,7 +64,6 @@ CREATE or REPLACE View v_account_history
         WHERE op.to_account_id is not null;
 
 
--- 4. Сводка по счетам, лимитам и количеству активных карт
 CREATE or REPLACE View v_account_summary as
 select ba.account_id,
        ba.owner_id,
@@ -89,7 +88,7 @@ select ba.account_id,
 from BankAccounts ba
     join v_clients_masked cm on cm.user_id = ba.owner_id;
 
--- 5. Сверка целостности балансов (текущий баланс vs сумма COMPLETED операций)
+
 CREATE or REPLACE View v_balance_control as
 with ops_agg as (
     select account_id,
@@ -107,7 +106,8 @@ select ba.account_id,
 from BankAccounts ba
     left join ops_agg oa on oa.account_id = ba.account_id;
 
--- 6. Представление контроля использования табличных пространств (ЛР 6)
+
+
 CREATE or REPLACE View v_storage_stats as
 select tablespace_name,
        segment_type,
@@ -118,7 +118,7 @@ select tablespace_name,
 from user_segments
 group by tablespace_name, segment_type;
 
--- 7. Материализованное представление суточной статистики операций (ЛР 7)
+
 CREATE Materialized View mv_daily_operations_stats
     tablespace TS_BANK_TX
     build immediate

@@ -25,7 +25,7 @@ create or replace package body pkg_registration as
         open p_rows for
             select user_id,last_name,first_name,father_name,registered_at,count(*) over() total
             from BankUsers where user_status='PENDING' and kyc_verified='0'
-            order by registered_at,user_id;
+            order by registered_at desc, user_id desc;
     end;
 
     procedure recent_decisions(p_actor number,p_role varchar2,p_rows out sys_refcursor) is

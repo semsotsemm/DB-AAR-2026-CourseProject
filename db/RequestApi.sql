@@ -4,6 +4,8 @@ create or replace package pkg_bank_requests authid definer as
     procedure list_requests(p_actor number, p_role varchar2, p_rows out sys_refcursor);
     procedure approve(p_emp number,p_request number,p_daily number,p_limit number,p_credit number,p_id out number,p_iban out varchar2);
     procedure reject_request(p_emp number,p_request number,p_reason varchar2);
+    procedure web_login_client(p_email varchar2,p_password varchar2,p_ip varchar2,p_id out number,p_status out varchar2);
+    procedure sync_client_status(p_user number,p_status out varchar2);
 end;
 /
 create or replace package body pkg_bank_requests as
@@ -105,6 +107,49 @@ create or replace package body pkg_bank_requests as
         if sql%rowcount=0 then raise_application_error(-20314,'Заявка не найдена или уже рассмотрена.'); end if;
         pkg_bank_audit.log_event(p_action_type=>'UPDATE',p_employee_id=>p_emp,p_entity_name=>'AccountRequests',p_entity_id=>p_request);
         commit;
+    end;
+
+    procedure web_login_client(p_email varchar2,p_password varchar2,p_ip varchar2,p_id out number,p_status out varchar2) is
+        v_id BankUsers.user_id%type;
+        v_status BankUsers.user_status%type;
+        v_password BankUsers.user_password%type;
+    begin
+        begin
+            select user_id,user_status,user_password into v_id,v_status,v_password
+            from BankUsers where contact_email=lower(trim(p_email));
+        exception when no_data_found then
+            v_status:=null;
+        end;
+
+        if v_status='BLOCKED' then
+            pkg_bank_session.clear_identity;
+            pkg_bank_session.require_role('CLIENT');
+            if pkg_bank_crypto.verify_user_password(p_password,v_password)=0 then
+                pkg_bank_audit.log_event_auto('LOGIN_FAILED',p_user_id=>v_id,p_ip_address=>p_ip,p_details=>'Вход заблокированного клиента: неверный пароль');
+                raise_application_error(-20103,'Неверный email или пароль.');
+            end if;
+            pkg_bank_audit.log_event_auto('LOGIN_FAILED',p_user_id=>v_id,p_ip_address=>p_ip,p_details=>'Вход заблокированного клиента: показано уведомление о блокировке');
+            p_id:=v_id;
+            p_status:='BLOCKED';
+            return;
+        end if;
+
+        pkg_bank_auth.login_client(p_email,p_password,p_ip,p_id);
+        p_status:='ACTIVE';
+    end;
+
+    procedure sync_client_status(p_user number,p_status out varchar2) is
+    begin
+        pkg_bank_session.require_role('CLIENT');
+        select user_status into p_status from BankUsers where user_id=p_user;
+        if p_status='ACTIVE' then
+            pkg_bank_session.set_identity('CLIENT',p_user);
+        else
+            pkg_bank_session.clear_identity;
+        end if;
+    exception when no_data_found then
+        pkg_bank_session.clear_identity;
+        p_status:='CLOSED';
     end;
 end;
 /

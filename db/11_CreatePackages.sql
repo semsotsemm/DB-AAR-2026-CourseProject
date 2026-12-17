@@ -95,9 +95,11 @@ CREATE or REPLACE Package Body pkg_bank_crypto
     as
         c_enc_key constant raw(32) := HEXTORAW('00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF');
         c_mac_key constant raw(32) := HEXTORAW('FFEEDDCCBBAA99887766554433221100FFEEDDCCBBAA99887766554433221100');
-        c_cipher  constant pls_integer := DBMS_CRYPTO.ENCRYPT_AES256 + DBMS_CRYPTO.CHAIN_CBC + DBMS_CRYPTO.PAD_PKCS5;
+        -- aes, block, доп --
+        c_cipher constant pls_integer := DBMS_CRYPTO.ENCRYPT_AES256 + DBMS_CRYPTO.CHAIN_CBC + DBMS_CRYPTO.PAD_PKCS5;
     
-    
+
+        -- Защита от ta --
         function constant_time_eq(p_a in raw, p_b in raw) return boolean 
             is
                 v_len  pls_integer;
@@ -129,15 +131,15 @@ CREATE or REPLACE Package Body pkg_bank_crypto
                 if p_plain is null then
                     return null;
                 end if;
-                v_iv   := DBMS_CRYPTO.RANDOMBYTES(16);
-                v_ct   := DBMS_CRYPTO.ENCRYPT(
+                v_iv := DBMS_CRYPTO.RANDOMBYTES(16);
+                v_ct := DBMS_CRYPTO.ENCRYPT(
                     src => UTL_I18N.STRING_TO_RAW(p_plain, 'AL32UTF8'),
                     typ => c_cipher,
                     key => c_enc_key,
                     iv  => v_iv
                 );
                 v_body := UTL_RAW.CONCAT(v_iv, v_ct);
-                v_mac  := DBMS_CRYPTO.MAC(src => v_body, typ => DBMS_CRYPTO.HMAC_SH256, key => c_mac_key);
+                v_mac := DBMS_CRYPTO.MAC(src => v_body, typ => DBMS_CRYPTO.HMAC_SH256, key => c_mac_key);
                 return UTL_RAW.CONCAT(v_body, v_mac);
             end encrypt_aes256;
         
@@ -160,8 +162,8 @@ CREATE or REPLACE Package Body pkg_bank_crypto
                     RAISE_APPLICATION_ERROR(-20801, 'Некорректная длина зашифрованного контейнера.');
                 end if;
         
-                v_body     := UTL_RAW.SUBSTR(p_cipher, 1, v_total_len - 32);
-                v_mac      := UTL_RAW.SUBSTR(p_cipher, v_total_len - 31, 32);
+                v_body := UTL_RAW.SUBSTR(p_cipher, 1, v_total_len - 32);
+                v_mac := UTL_RAW.SUBSTR(p_cipher, v_total_len - 31, 32);
                 v_calc_mac := DBMS_CRYPTO.MAC(src => v_body, typ => DBMS_CRYPTO.HMAC_SH256, key => c_mac_key);
         
                 if not constant_time_eq(v_mac, v_calc_mac) then
@@ -311,7 +313,7 @@ CREATE or REPLACE Package pkg_bank_audit authid definer
 
 CREATE or REPLACE Package Body pkg_bank_audit
     as
-        procedure log_event(p_action_type in varchar2, p_user_id     in number default null, p_employee_id in number default null, p_admin_id    in number default null, p_entity_name in varchar2 default null, p_entity_id   in number default null, p_ip_address  in varchar2 default null, p_details     in varchar2 default null ) 
+        procedure log_event(p_action_type in varchar2, p_user_id in number default null, p_employee_id in number default null, p_admin_id    in number default null, p_entity_name in varchar2 default null, p_entity_id   in number default null, p_ip_address  in varchar2 default null, p_details     in varchar2 default null )
             is
             begin
                 insert into AuditLog (
@@ -382,41 +384,38 @@ CREATE or REPLACE Package Body pkg_bank_session
         begin
             return SYS_CONTEXT('USERENV', 'SESSION_USER') = 'BANK_OWNER';
         end is_owner;
-    
+
+
+        -- чек права --
         procedure require_role(p_kind in varchar2) is
-        begin
-            if is_owner then
-                return;
-            end if;
-    
-            if (p_kind = 'CLIENT' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT'))
-                or (p_kind = 'EMPLOYEE' and (
-                    DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_EMP')
-                    or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_SENIOR_EMP')
-                    or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')))
-                or (p_kind = 'ADMIN' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN'))
-                or (p_kind = 'REGISTER' and (
-                    DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT')
-                    or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')))
-            then
-                return;
-            end if;
-    
-            RAISE_APPLICATION_ERROR(-20120, 'Роль Oracle не разрешает это действие.');
-        end require_role;
-    
+            begin
+                if is_owner then
+                    return;
+                end if;
+
+                if (p_kind = 'CLIENT' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT')) or (p_kind = 'EMPLOYEE' and (DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_EMP') or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_SENIOR_EMP') or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN'))) or (p_kind = 'ADMIN' and DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')) or (p_kind = 'REGISTER' and (DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_CLIENT') or DBMS_SESSION.SESSION_IS_ROLE_ENABLED('RL_BANK_ADMIN')))
+                then
+                    return;
+                end if;
+
+                RAISE_APPLICATION_ERROR(-20120, 'Роль Oracle не разрешает это действие.');
+            end require_role;
+
+        
         procedure set_identity(p_kind in varchar2, p_id in number) is
-        begin
-            g_kind := p_kind;
-            g_id := p_id;
-        end set_identity;
-    
+            begin
+                g_kind := p_kind;
+                g_id := p_id;
+            end set_identity;
+
+
         procedure clear_identity is
-        begin
-            g_kind := null;
-            g_id := null;
-        end clear_identity;
-    
+            begin
+                g_kind := null;
+                g_id := null;
+            end clear_identity;
+
+
         procedure require_identity(p_kind in varchar2, p_id in number) is
             v_count number;
         begin

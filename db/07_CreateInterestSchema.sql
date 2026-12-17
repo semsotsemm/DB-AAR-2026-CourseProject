@@ -1,15 +1,20 @@
--- Таблицы тарифов и поля процентных счетов. Может выполняться повторно.
 DECLARE
     v_count number;
 
     procedure ensure_object(p_kind varchar2, p_name varchar2, p_ddl varchar2) is
         v_count number;
     begin
-        if p_kind = 'TABLE' then
-            select count(*) into v_count from user_tables where table_name = p_name;
+        if p_kind = 'TABLE'
+           then
+            SELECT count(*)
+                into v_count
+                FROM user_tables
+                WHERE table_name = p_name;
         else
-            select count(*) into v_count from user_tab_columns
-            where table_name = 'BANKACCOUNTS' and column_name = p_name;
+            SELECT count(*)
+                into v_count
+                FROM user_tab_columns
+                WHERE table_name = 'BANKACCOUNTS' and column_name = p_name;
         end if;
         if v_count = 0 then
             execute immediate p_ddl;
